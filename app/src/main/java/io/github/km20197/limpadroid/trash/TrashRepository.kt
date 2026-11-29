@@ -19,6 +19,7 @@ import io.github.km20197.limpadroid.domain.model.BatchTrashMoveSummary
 import io.github.km20197.limpadroid.domain.model.Candidate
 import io.github.km20197.limpadroid.domain.model.Category
 import io.github.km20197.limpadroid.domain.model.MediaStoreRepairSummary
+import io.github.km20197.limpadroid.domain.model.LegacyTrashInfo
 import io.github.km20197.limpadroid.domain.model.OperationHistoryRecord
 import io.github.km20197.limpadroid.domain.model.OperationType
 import io.github.km20197.limpadroid.domain.model.PurgeSummary
@@ -31,6 +32,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
