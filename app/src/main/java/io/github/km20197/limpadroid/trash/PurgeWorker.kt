@@ -20,15 +20,23 @@ class PurgeWorker(
 
   override suspend fun doWork(): Result {
     val repository = resolveRepository() ?: return Result.failure()
-    return try {
+    var failed = false
+    // A reconciliação e a purga são independentes: falha em uma não impede a outra.
+    try {
       repository.reconcilePendingAndRebuildIndex()
-      repository.purgeExpired()
-      Result.success()
     } catch (ce: CancellationException) {
       throw ce
     } catch (_: Throwable) {
-      Result.retry()
+      failed = true
     }
+    try {
+      repository.purgeExpired()
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (_: Throwable) {
+      failed = true
+    }
+    return if (failed) Result.retry() else Result.success()
   }
 
   private fun resolveRepository(): TrashRepository? {

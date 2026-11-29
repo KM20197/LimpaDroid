@@ -164,6 +164,7 @@ class TrashStorage(
     forceCopyFallback: Boolean = false,
   ): MovedPayloadInfo = withContext(Dispatchers.IO) {
     ensureTrashRootInitialized(trashRoot)
+    requireEntryDirInsideRoot(trashRoot, entryDir)
     Files.createDirectories(entryDir)
     val payloadDest = resolvePayloadPath(entryDir)
     val validatedDest = validatePayloadPath(trashRoot, payloadDest)
@@ -283,6 +284,7 @@ class TrashStorage(
     resolver: ContentResolver,
     filePath: Path,
   ): Boolean = withContext(Dispatchers.IO) {
+    if (!isSafeAbsoluteMediaPath(filePath)) return@withContext false
     val candidates = buildCandidatePathStrings(filePath)
     if (candidates.isEmpty()) return@withContext false
 
@@ -785,6 +787,15 @@ class TrashStorage(
     }.getOrDefault(false)
     if (isEmpty) {
       runCatching { Files.deleteIfExists(dateDir) }
+    }
+  }
+
+  private fun requireEntryDirInsideRoot(trashRoot: Path, entryDir: Path) {
+    if (entryDir.toString().isBlank() || containsParentTraversal(entryDir)) {
+      throw SecurityException("Diretório da entrada contém travessia inválida: $entryDir")
+    }
+    if (!entryDir.normalize().startsWith(trashRoot.normalize())) {
+      throw SecurityException("Diretório da entrada fora da raiz da lixeira: $entryDir")
     }
   }
 

@@ -315,11 +315,23 @@ class CategoryResultsViewModel(
 
     viewModelScope.launch {
       try {
-        val excludedPaths = runCatching {
+        val excludedPaths = try {
           preferencesRepository.userExcludedPaths.first()
             .mapNotNull { raw -> runCatching { Paths.get(raw) }.getOrNull() }
             .toSet()
-        }.getOrDefault(emptySet())
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          // Falha fechada: sem a lista de exceções do usuário, a limpeza não é executada.
+          _uiState.update {
+            it.copy(
+              feedback = CategoryResultsFeedback.Message(
+                "Não foi possível ler as pastas protegidas. A limpeza foi interrompida.",
+              ),
+            )
+          }
+          return@launch
+        }
 
         val sessionId = _uiState.value.latestSession?.id ?: selected.firstOrNull()?.sessionId
         val result = trashController.runBatchCleanup(

@@ -19,6 +19,7 @@ import io.github.km20197.limpadroid.scan.ScanStartResult
 import io.github.km20197.limpadroid.trash.TrashController
 import io.github.km20197.limpadroid.ui.results.CategoryResultsFeedback
 import java.nio.file.Paths
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,10 +66,22 @@ class HomeViewModel(
 
   init {
     viewModelScope.launch {
-      scanController.reconcileInterruptedSessions()
+      try {
+        scanController.reconcileInterruptedSessions()
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        // Falha transitória não interrompe a abertura da tela.
+      }
     }
     viewModelScope.launch {
-      trashController.reconcileAndPurgeOnStartup()
+      try {
+        trashController.reconcileAndPurgeOnStartup()
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        // O PurgeWorker periódico repete a manutenção.
+      }
     }
     viewModelScope.launch {
       combine(isSubmittingTotalCleanup, trashController.isBatchCleanupRunning) { local, remote ->
@@ -93,7 +106,13 @@ class HomeViewModel(
     }
     viewModelScope.launch {
       installedAppsRepository?.let { repo ->
-        runCatching { repo.syncKnownApps() }
+        try {
+          repo.syncKnownApps()
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          // Sincronização auxiliar: falha não bloqueia a tela.
+        }
       }
     }
     viewModelScope.launch {
@@ -143,7 +162,13 @@ class HomeViewModel(
     }
     if (hasAllFiles) {
       viewModelScope.launch {
-        runCatching { trashController.refreshSystemTrashStats() }
+        try {
+          trashController.refreshSystemTrashStats()
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          // Estatística auxiliar da lixeira do sistema.
+        }
       }
     }
   }
@@ -203,11 +228,23 @@ class HomeViewModel(
           return@launch
         }
 
-        val excludedPaths = runCatching {
+        val excludedPaths = try {
           preferencesRepository?.userExcludedPaths?.first().orEmpty()
             .mapNotNull { raw -> runCatching { Paths.get(raw) }.getOrNull() }
             .toSet()
-        }.getOrDefault(emptySet())
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          // Falha fechada: sem a lista de exceções do usuário, a limpeza em lote não é executada.
+          _uiState.update {
+            it.copy(
+              totalCleanupFeedback = CategoryResultsFeedback.Message(
+                "Não foi possível ler as pastas protegidas. A limpeza foi interrompida.",
+              ),
+            )
+          }
+          return@launch
+        }
 
         var totalMovedCount = 0
         var totalMovedBytes = 0L

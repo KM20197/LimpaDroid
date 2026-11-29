@@ -5,9 +5,9 @@ Aplicativo Android pessoal (Android 11 a Android 17 — `minSdk = 30`, `targetSd
 
 ## Licença
 
-[![CC BY-NC 4.0](https://img.shields.io/badge/License-CC_BY--NC_4.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc/4.0/deed.pt-br)
+[![MIT License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Copyright © 2026 **Ricardo Coutinho Mello**. Distribuído sob a licença [Creative Commons Atribuição-NãoComercial 4.0 Internacional (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/deed.pt-br). Consulte o arquivo [LICENSE](LICENSE) para detalhes.
+Copyright © 2026 **Ricardo Coutinho Mello**. Distribuído sob a [Licença MIT](https://opensource.org/licenses/MIT). Consulte o arquivo [LICENSE](LICENSE) para detalhes.
 
 ## Estado atual
 
@@ -44,7 +44,7 @@ Copyright © 2026 **Ricardo Coutinho Mello**. Distribuído sob a licença [Creat
 
 Copyright (c) 2026 **Ricardo Coutinho Mello**.
 
-Este projeto é distribuído sob a licença **Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)** — consulte o arquivo `LICENSE` na raiz do repositório. As fontes tipográficas embutidas permanecem sob a **SIL Open Font License 1.1** (`licenses/OFL.txt`).
+Este projeto é distribuído sob a **Licença MIT** — consulte o arquivo `LICENSE` na raiz do repositório. As fontes tipográficas embutidas permanecem sob a **SIL Open Font License 1.1** (`licenses/OFL.txt`).
 
 ## Documentação complementar
 
