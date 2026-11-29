@@ -808,7 +808,7 @@ class LimpaDroidRobolectricTest {
   }
 
   @Test
-  fun `simplified home shows scan and total cleanup buttons moves preselected HIGH items and displays CC BY-NC license`() {
+  fun `simplified home shows scan and total cleanup buttons moves preselected HIGH items and displays MIT license`() {
     val rootPath = tempFolder.newFolder("total_cleanup_cuj").toPath().toRealPath()
     val thumbsDir = Files.createDirectories(rootPath.resolve("DCIM/.thumbnails"))
     val thumbFile = Files.writeString(thumbsDir.resolve("thumb_high.jpg"), "thumb-bytes-high")
@@ -871,7 +871,7 @@ class LimpaDroidRobolectricTest {
         .fetchSemanticsNodes()
         .isEmpty(),
     )
-    composeTestRule.onNodeWithText("Licença CC BY-NC 4.0 · Ricardo Coutinho Mello").assertExists()
+    composeTestRule.onNodeWithText("Licença MIT · Ricardo Coutinho Mello").assertExists()
 
     val snapshotBefore = runBlocking { container.scanController.getPreselectedCleanupRecordsBySession() }
     assertEquals(1, snapshotBefore.values.flatten().size)
