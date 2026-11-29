@@ -93,3 +93,16 @@ Este documento registra as verificações prévias da Seção 12 do Plano de Des
 ### 3.4 Simplificação da tela inicial e licenciamento (solicitado em 21/11/2026)
 - **Tela Início simplificada (2 ações principais):** os quatro botões individuais de análise na tela inicial foram unificados no botão **Varredura** (`ScanScope.FULL` via `FullScanEngine` executando sequencialmente dados supérfluos, órfãos, duplicados e mídia do WhatsApp em uma sessão única) acompanhado do botão **Limpeza total** (que executa limpeza confirmada em lote via `TrashCleanupWorker` apenas para os candidatos seguros atualmente pré-selecionados, mantendo `LOW`/`MEDIUM`, primeira execução do WhatsApp e cópias preservadas de duplicados intactos). As linhas compactas das 4 categorias permanecem clicáveis para inspeção e ajuste manual em `CategoryResultsScreen`.
 - **Licenciamento:** adicionado arquivo `LICENSE` na raiz do repositório com o texto integral da licença **Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)** em nome de **Ricardo Coutinho Mello**, com menção explícita no rodapé da tela **Início**, na tela **Configurações** e no `README.md` (preservando `licenses/OFL.txt` para as fontes embutidas).
+
+### 3.5 Remoção da lixeira interna (decisões de 29/11/2026)
+
+Decisões confirmadas pelo solicitante, que substituem a arquitetura da Seção 2, item 4:
+
+- **Sem lixeira interna.** Os arquivos não são mais movidos para `Documents/LimpaDroid/.lixeira`. A limpeza exclui definitivamente os itens, com as mesmas verificações de caminho, tamanho, data, hash para duplicatas e a regra de manter ao menos uma cópia por grupo. A exclusão via MediaStore remove o índice correspondente.
+- **Tela de lixeira removida.** A tela, o cartão da tela **Início** e a rota de navegação foram retirados. O **Histórico** permanece.
+- **Purga diária somente da lixeira do sistema.** O `PurgeWorker` chama `emptySystemTrashDaily()` a cada 24 horas, esvaziando a lixeira do sistema por completo.
+- **APKs.** A remoção de APKs continua restrita à regra `OLD_APK` (confiança baixa). Não há remoção geral de todos os APKs.
+- **Migração da pasta antiga.** Se `Documents/LimpaDroid/.lixeira` existir, a tela **Início** pergunta a cada abertura se os arquivos devem ser excluídos. A exclusão ocorre somente após confirmação. Em "Manter", a pergunta volta na próxima abertura, até a pasta ser removida. Falhas na exclusão também mantêm a pergunta.
+- **Banco de dados.** Versão 5, com `MIGRATION_4_5`, que remove `trash_entries`. A tabela `operation_history` é mantida. Os valores antigos de `OperationType` (`MOVE_TO_TRASH`, `RESTORE`, `PURGE_EXPIRED`, `PURGE_MANUAL`) permanecem para preservar o histórico já gravado.
+
+Pendências técnicas: o arquivo `app/schemas/.../5.json` deve ser gerado e versionado pelo build local; o caminho `.lixeira` continua bloqueado pelo `PathGuard` durante a varredura, por ser a pasta antiga a ser migrada.
