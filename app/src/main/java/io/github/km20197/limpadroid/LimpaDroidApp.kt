@@ -25,8 +25,8 @@ import io.github.km20197.limpadroid.domain.fs.FileWalker
 import io.github.km20197.limpadroid.domain.fs.MediaScannerHook
 import io.github.km20197.limpadroid.domain.fs.MediaStoreDeleteGateway
 import io.github.km20197.limpadroid.domain.fs.MediaStoreGateway
+import io.github.km20197.limpadroid.domain.fs.PermanentDeleter
 import io.github.km20197.limpadroid.domain.fs.SystemTrashGateway
-import io.github.km20197.limpadroid.domain.fs.TrashStorage
 import io.github.km20197.limpadroid.domain.pkg.InstalledAppsRepository
 import io.github.km20197.limpadroid.domain.scan.DuplicateScanEngine
 import io.github.km20197.limpadroid.domain.scan.HashCacheRepository
@@ -193,8 +193,8 @@ class DefaultAppContainer(
     )
   }
 
-  private val trashStorage: TrashStorage by lazy {
-    TrashStorage(
+  private val permanentDeleter: PermanentDeleter by lazy {
+    PermanentDeleter(
       mediaStoreDeleteGateway = mediaStoreDeleteGateway,
       contentResolver = context.contentResolver,
     )
@@ -218,7 +218,7 @@ class DefaultAppContainer(
       mediaScannerHook = mediaScannerHook,
       scanLogger = scanLogger,
       applicationId = BuildConfig.APPLICATION_ID,
-      trashStorage = trashStorage,
+      permanentDeleter = permanentDeleter,
       scanCandidateDao = database.scanCandidateDao(),
       systemTrashGateway = systemTrashGateway,
     )

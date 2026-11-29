@@ -48,9 +48,6 @@ import io.github.km20197.limpadroid.domain.model.ScanCandidateRecord
 import io.github.km20197.limpadroid.domain.model.ScanScope
 import io.github.km20197.limpadroid.domain.model.ScanSession
 import io.github.km20197.limpadroid.domain.model.ScanStatus
-import io.github.km20197.limpadroid.domain.model.TrashEntry
-import io.github.km20197.limpadroid.domain.model.TrashMoveResult
-import io.github.km20197.limpadroid.domain.model.TrashRestoreResult
 import io.github.km20197.limpadroid.domain.model.TrashStats
 import io.github.km20197.limpadroid.domain.model.WalkCheckpoint
 import io.github.km20197.limpadroid.domain.model.WalkError
