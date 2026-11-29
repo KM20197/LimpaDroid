@@ -75,15 +75,6 @@ class HomeViewModel(
       }
     }
     viewModelScope.launch {
-      try {
-        trashController.reconcileAndPurgeOnStartup()
-      } catch (ce: CancellationException) {
-        throw ce
-      } catch (_: Throwable) {
-        // O PurgeWorker periódico repete a manutenção.
-      }
-    }
-    viewModelScope.launch {
       combine(isSubmittingTotalCleanup, trashController.isBatchCleanupRunning) { local, remote ->
         local || remote
       }.collect { running ->

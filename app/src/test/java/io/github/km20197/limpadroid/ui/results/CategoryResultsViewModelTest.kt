@@ -355,13 +355,8 @@ class CategoryResultsViewModelTest {
     override val inTrashEntries: Flow<List<TrashEntry>> = flowOf(emptyList())
     override val trashStats: Flow<TrashStats> = flowOf(TrashStats())
     override val recentHistory: Flow<List<OperationHistoryRecord>> = flowOf(emptyList())
-    override suspend fun reconcileAndPurgeOnStartup() = Unit
-    override suspend fun restoreEntry(entryId: String): TrashRestoreResult =
-      TrashRestoreResult.MissingPayload("none")
-    override suspend fun deletePermanently(entryId: String): PurgeSummary = PurgeSummary(0, 0L)
-    override suspend fun emptyTrash(): PurgeSummary = PurgeSummary(0, 0L)
 
-    override suspend fun moveCandidatesToTrash(
+    override suspend fun deleteCandidatesPermanently(
       records: List<ScanCandidateRecord>,
       userExcludedPaths: Set<Path>,
     ): BatchTrashMoveSummary {
