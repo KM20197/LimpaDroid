@@ -523,6 +523,171 @@ class TrashRepository(
     )
   }
 
+  private sealed interface PermanentDeleteResult {
+    data class Deleted(val bytes: Long) : PermanentDeleteResult
+    data object Skipped : PermanentDeleteResult
+    data class Failed(val reason: String) : PermanentDeleteResult
+  }
+
+  /**
+   * Exclui definitivamente os candidatos, aplicando as mesmas verificações da movimentação:
+   * caminho permitido, tamanho, data, hash (duplicatas) e a regra de manter ao menos uma cópia por grupo.
+   */
+  suspend fun deleteCandidatesPermanently(
+    records: List<ScanCandidateRecord>,
+    userExcludedPaths: Set<Path> = emptySet(),
+  ): BatchTrashMoveSummary = mutex.withLock {
+    if (records.isEmpty()) {
+      return@withLock BatchTrashMoveSummary(
+        movedCandidateIds = emptyList(),
+        movedBytes = 0L,
+        staleOrSkippedCount = 0,
+        failedCount = 0,
+      )
+    }
+
+    val presentRecords = ArrayList<ScanCandidateRecord>(records.size)
+    var missingDuplicateCount = 0
+    for (record in records) {
+      if (record.candidate.category == Category.DUPLICATE &&
+        !Files.exists(Paths.get(record.candidate.path), LinkOption.NOFOLLOW_LINKS)
+      ) {
+        missingDuplicateCount += 1
+      } else {
+        presentRecords.add(record)
+      }
+    }
+
+    val existingGroupCounts = HashMap<Pair<String, String>, Int>()
+    if (scanCandidateDao != null) {
+      val dupGroups = presentRecords
+        .filter { it.candidate.category == Category.DUPLICATE && !it.candidate.groupId.isNullOrBlank() }
+        .map { it.sessionId to it.candidate.groupId!! }
+        .distinct()
+      for ((sessionId, groupId) in dupGroups) {
+        val groupItems = scanCandidateDao.getForGroup(sessionId, groupId)
+        existingGroupCounts[sessionId to groupId] = groupItems.count { item ->
+          Files.exists(Paths.get(item.path), LinkOption.NOFOLLOW_LINKS)
+        }
+      }
+    }
+
+    val (safeRecords, invariantBlocked) = DuplicateKeepPolicy.partitionBatchPreservingAtLeastOne(
+      batchRecords = presentRecords,
+      existingCopiesInGroupProvider = { sessionId, groupId ->
+        existingGroupCounts[sessionId to groupId] ?: 0
+      },
+    )
+
+    for (blocked in invariantBlocked) {
+      scanLogger.logEvent(
+        "DELETE_BLOCKED_INVARIANT",
+        "path=${blocked.candidate.path} group=${blocked.candidate.groupId}",
+      )
+    }
+
+    val deletedIds = mutableListOf<Long>()
+    val deletedPaths = mutableListOf<String>()
+    var deletedBytes = 0L
+    var skipped = missingDuplicateCount + invariantBlocked.size
+    var failed = 0
+
+    for (record in safeRecords.sortedByDescending { it.candidate.path.length }) {
+      when (val result = deletePermanentlyUnlocked(record.candidate, userExcludedPaths)) {
+        is PermanentDeleteResult.Deleted -> {
+          deletedIds.add(record.id)
+          deletedPaths.add(record.candidate.path)
+          deletedBytes += result.bytes
+        }
+        is PermanentDeleteResult.Skipped -> skipped += 1
+        is PermanentDeleteResult.Failed -> failed += 1
+      }
+    }
+
+    if (deletedPaths.isNotEmpty()) {
+      runCatching { mediaScannerHook.scanPaths(deletedPaths) }
+      operationHistoryDao.insert(
+        OperationHistoryEntity(
+          operationType = OperationType.DELETE_PERMANENT.name,
+          category = null,
+          itemCount = deletedIds.size,
+          totalBytes = deletedBytes,
+          timestamp = clock.nowMillis(),
+          detail = null,
+        ),
+      )
+      scanLogger.logEvent("DELETE_PERMANENT_DONE", "count=${deletedIds.size} bytes=$deletedBytes")
+    }
+
+    BatchTrashMoveSummary(
+      movedCandidateIds = deletedIds,
+      movedBytes = deletedBytes,
+      staleOrSkippedCount = skipped,
+      failedCount = failed,
+    )
+  }
+
+  private suspend fun deletePermanentlyUnlocked(
+    candidate: Candidate,
+    userExcludedPaths: Set<Path>,
+  ): PermanentDeleteResult {
+    val storageRoot = when (val resolution = storageVolumeResolver.resolvePrimarySharedStorage()) {
+      is StorageRootResolution.Available -> resolution.rootPath
+      is StorageRootResolution.Unavailable -> return PermanentDeleteResult.Failed(resolution.reason)
+    }
+
+    val pathGuard = DefaultPathGuard(
+      rawStorageRoot = storageRoot,
+      applicationId = applicationId,
+      userExcludedPaths = userExcludedPaths,
+    )
+    val sourcePath = Paths.get(candidate.path)
+    if (pathGuard.validate(sourcePath) is PathGuardResult.Rejected) {
+      scanLogger.logEvent("DELETE_REJECTED", "path=${candidate.path}")
+      return PermanentDeleteResult.Skipped
+    }
+
+    if (!Files.exists(sourcePath, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(sourcePath)) {
+      return PermanentDeleteResult.Skipped
+    }
+
+    if (Files.isDirectory(sourcePath, LinkOption.NOFOLLOW_LINKS) &&
+      pathGuard.hasProtectedDescendant(sourcePath)
+    ) {
+      scanLogger.logEvent("DELETE_REJECTED", "path=${candidate.path} reason=CONTAINS_PROTECTED_DESCENDANT")
+      return PermanentDeleteResult.Skipped
+    }
+
+    if (Files.isRegularFile(sourcePath, LinkOption.NOFOLLOW_LINKS)) {
+      val expectedSize = candidate.sizeBytes
+      val expectedMtime = candidate.lastModified
+      val currentSize = Files.size(sourcePath)
+      val currentMtime = Files.getLastModifiedTime(sourcePath, LinkOption.NOFOLLOW_LINKS).toMillis()
+      if (expectedSize != null && currentSize != expectedSize) return PermanentDeleteResult.Skipped
+      if (expectedMtime != null && currentMtime != expectedMtime) return PermanentDeleteResult.Skipped
+      if (candidate.category == Category.DUPLICATE) {
+        val expectedSha256 = candidate.groupId?.takeIf { isValidSha256Hex(it) }
+        if (expectedSha256 != null) {
+          val currentSha256 = runCatching { Hasher.sha256(sourcePath) }.getOrNull()
+          if (currentSha256 == null || !currentSha256.equals(expectedSha256, ignoreCase = true)) {
+            return PermanentDeleteResult.Skipped
+          }
+        }
+      }
+    }
+
+    val freedBytes = candidate.sizeBytes ?: 0L
+    return try {
+      trashStorage.deletePathPermanently(sourcePath)
+      PermanentDeleteResult.Deleted(freedBytes)
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (t: Throwable) {
+      scanLogger.logEvent("DELETE_FAILED", "path=${candidate.path} reason=${t.message}")
+      PermanentDeleteResult.Failed(t.message ?: t.javaClass.simpleName)
+    }
+  }
+
   suspend fun repairStaleMediaStore(
     records: List<ScanCandidateRecord>,
     userExcludedPaths: Set<Path> = emptySet(),

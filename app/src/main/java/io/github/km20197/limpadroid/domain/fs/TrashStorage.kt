@@ -411,6 +411,44 @@ class TrashStorage(
     pruneEmptyDateDir(validated.dayDir)
   }
 
+  /**
+   * Remove permanentemente [path] (arquivo, link ou diretório) e o índice MediaStore dos arquivos removidos.
+   * Links simbólicos são removidos como links, sem seguir o destino. Retorna os arquivos removidos.
+   */
+  suspend fun deletePathPermanently(path: Path): List<Path> {
+    val removed = mutableListOf<Path>()
+    withContext(Dispatchers.IO) {
+      if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+        Files.walkFileTree(
+          path,
+          object : java.nio.file.SimpleFileVisitor<Path>() {
+            override fun visitFile(
+              file: Path,
+              attrs: java.nio.file.attribute.BasicFileAttributes,
+            ): java.nio.file.FileVisitResult {
+              Files.deleteIfExists(file)
+              removed.add(file)
+              return java.nio.file.FileVisitResult.CONTINUE
+            }
+
+            override fun postVisitDirectory(dir: Path, exc: java.io.IOException?): java.nio.file.FileVisitResult {
+              if (exc != null) throw exc
+              Files.deleteIfExists(dir)
+              return java.nio.file.FileVisitResult.CONTINUE
+            }
+          },
+        )
+      } else {
+        Files.deleteIfExists(path)
+        removed.add(path)
+      }
+    }
+    for (file in removed) {
+      deleteOriginalPathUriIfAbsent(file)
+    }
+    return removed
+  }
+
   private suspend fun deleteOriginalPathUriIfAbsent(originalPath: Path?): Boolean {
     if (originalPath == null || Files.exists(originalPath, LinkOption.NOFOLLOW_LINKS)) {
       return false
