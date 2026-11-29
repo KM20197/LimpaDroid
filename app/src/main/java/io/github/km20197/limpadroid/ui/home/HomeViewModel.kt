@@ -298,7 +298,7 @@ class HomeViewModel(
 
   private suspend fun maybeOfferLegacyTrashCleanup() {
     val state = preferencesRepository?.legacyTrashPromptState?.first()
-    if (state == LEGACY_TRASH_STATE_DONE || state == LEGACY_TRASH_STATE_DECLINED) return
+    if (state == LEGACY_TRASH_STATE_DONE) return
     val info = trashController.inspectLegacyTrash()
     if (info == null) {
       preferencesRepository?.setLegacyTrashPromptState(LEGACY_TRASH_STATE_DONE)
@@ -321,11 +321,9 @@ class HomeViewModel(
     }
   }
 
+  /** Manter: fecha o diálogo sem registrar decisão. A pergunta volta na próxima abertura. */
   fun declineLegacyTrashCleanup() {
     _uiState.update { it.copy(legacyTrashInfo = null) }
-    viewModelScope.launch {
-      preferencesRepository?.setLegacyTrashPromptState(LEGACY_TRASH_STATE_DECLINED)
-    }
   }
 
   fun clearTotalCleanupFeedback() {
@@ -379,4 +377,3 @@ class HomeViewModel(
 }
 
 internal const val LEGACY_TRASH_STATE_DONE = "DONE"
-internal const val LEGACY_TRASH_STATE_DECLINED = "DECLINED"
