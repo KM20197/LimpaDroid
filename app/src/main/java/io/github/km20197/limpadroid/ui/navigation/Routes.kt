@@ -15,9 +15,6 @@ data object DiagnosticRoute
 data object ScanStatusRoute
 
 @Serializable
-data object TrashRoute
-
-@Serializable
 data object HistoryRoute
 
 @Serializable

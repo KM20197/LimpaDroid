@@ -24,8 +24,6 @@ import io.github.km20197.limpadroid.ui.scan.ScanStatusScreen
 import io.github.km20197.limpadroid.ui.scan.ScanStatusViewModel
 import io.github.km20197.limpadroid.ui.settings.SettingsScreen
 import io.github.km20197.limpadroid.ui.settings.SettingsViewModel
-import io.github.km20197.limpadroid.ui.trash.TrashScreen
-import io.github.km20197.limpadroid.ui.trash.TrashViewModel
 
 @Composable
 fun LimpaDroidNavHost(
@@ -84,11 +82,6 @@ fun LimpaDroidNavHost(
             launchSingleTop = true
           }
         },
-        onOpenTrash = {
-          navController.navigate(TrashRoute) {
-            launchSingleTop = true
-          }
-        },
         onOpenHistory = {
           navController.navigate(HistoryRoute) {
             launchSingleTop = true
@@ -128,18 +121,6 @@ fun LimpaDroidNavHost(
       )
       ScanStatusScreen(
         viewModel = scanStatusViewModel,
-        onNavigateBack = { navController.popBackStack() },
-      )
-    }
-
-    composable<TrashRoute> {
-      val trashViewModel: TrashViewModel = viewModel(
-        factory = TrashViewModel.Factory(
-          trashController = container.trashController,
-        ),
-      )
-      TrashScreen(
-        viewModel = trashViewModel,
         onNavigateBack = { navController.popBackStack() },
       )
     }

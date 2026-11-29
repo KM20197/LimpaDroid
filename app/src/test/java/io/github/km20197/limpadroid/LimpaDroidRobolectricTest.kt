@@ -283,76 +283,6 @@ class LimpaDroidRobolectricTest {
   }
 
   @Test
-  fun `home opens trash screen restores item with confirmation and logs history`() {
-    val rootPath = tempFolder.newFolder("trash_cuj").toPath()
-    val downloadDir = Files.createDirectories(rootPath.resolve("Download"))
-    val sourceFile = Files.writeString(downloadDir.resolve("teste.tmp"), "conteudo-12345")
-    val mtime = Files.getLastModifiedTime(sourceFile).toMillis()
-
-    val fakeChecker = FakePermissionChecker(storageGranted = true, notificationGranted = true)
-    val fakePrefs = FakeAppPreferencesRepository()
-    val container = createFakeAppContainer(fakeChecker, fakePrefs, rootPath)
-
-    val movedEntry = runBlocking {
-      val result = container.trashRepository.moveToTrash(
-        Candidate(
-          path = sourceFile.toString(),
-          sizeBytes = 14L,
-          lastModified = mtime,
-          category = Category.SUPERFLUOUS,
-          ruleId = "PARTIAL_DL",
-          confidence = Confidence.HIGH,
-        ),
-      )
-      (result as TrashMoveResult.Moved).entry
-    }
-
-    composeTestRule.setContent {
-      LimpaDroidTheme(dynamicColor = false) {
-        LimpaDroidNavHost(container = container)
-      }
-    }
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("home_open_trash_button")
-      .performScrollTo()
-      .performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("trash_entry_card_${movedEntry.id}")
-        .fetchSemanticsNodes()
-        .isNotEmpty()
-    }
-
-    composeTestRule.onNodeWithTag("trash_restore_button_${movedEntry.id}").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("trash_confirm_dialog_confirm").performClick()
-
-    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("trash_empty_state")
-        .fetchSemanticsNodes()
-        .isNotEmpty()
-    }
-    assertTrue(Files.exists(sourceFile))
-
-    composeTestRule.onNodeWithTag("trash_back_button").performClick()
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("home_open_history_button")
-      .performScrollTo()
-      .performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("history_record_card")
-        .fetchSemanticsNodes()
-        .isNotEmpty()
-    }
-    assertTrue(
-      composeTestRule.onAllNodesWithTag("history_record_card")
-        .fetchSemanticsNodes()
-        .size >= 2,
-    )
-  }
-
-  @Test
   fun `home opens superfluous results moves selected item to trash and updates settings exclusions`() {
     val rootPath = tempFolder.newFolder("results_cuj").toPath().toRealPath()
     val thumbsDir = Files.createDirectories(rootPath.resolve("DCIM/.thumbnails"))
@@ -765,32 +695,8 @@ class LimpaDroidRobolectricTest {
     }
     assertFalse(Files.exists(sentFile))
 
-    // Volta, abre Lixeira e restaura o arquivo do WhatsApp
-    composeTestRule.onNodeWithTag("results_back_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("home_open_trash_button")
-      .performScrollTo()
-      .performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("trash_empty_state")
-        .fetchSemanticsNodes()
-        .isEmpty()
-    }
-    val trashId = runBlocking { db.trashEntryDao().getByState("IN_TRASH").single().id }
-    composeTestRule.onNodeWithTag("trash_items_list")
-      .performScrollToNode(hasTestTag("trash_restore_button_$trashId"))
-    composeTestRule.onNodeWithTag("trash_restore_button_$trashId").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("trash_confirm_dialog_confirm").performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("trash_empty_state")
-        .fetchSemanticsNodes()
-        .isNotEmpty()
-    }
-    assertTrue(Files.exists(sentFile))
-
     // Volta à Home, abre Configurações e ajusta idade mínima e GIFs Animados do WhatsApp
-    composeTestRule.onNodeWithTag("trash_back_button").performClick()
+    composeTestRule.onNodeWithTag("results_back_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("home_settings_button").performClick()
     composeTestRule.waitForIdle()
