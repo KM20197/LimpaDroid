@@ -959,21 +959,11 @@ class LimpaDroidRobolectricTest {
       override val inTrashEntries: Flow<List<TrashEntry>> = trashRepository.inTrashEntries
       override val trashStats: Flow<TrashStats> = trashRepository.trashStats
       override val recentHistory: Flow<List<OperationHistoryRecord>> = trashRepository.recentHistory
-      override suspend fun reconcileAndPurgeOnStartup() {
-        trashRepository.reconcilePendingAndRebuildIndex()
-        trashRepository.purgeExpired()
-      }
-      override suspend fun restoreEntry(entryId: String): TrashRestoreResult =
-        trashRepository.restoreEntry(entryId)
-      override suspend fun deletePermanently(entryId: String): PurgeSummary =
-        trashRepository.deletePermanently(entryId)
-      override suspend fun emptyTrash(): PurgeSummary =
-        trashRepository.emptyTrash()
-      override suspend fun moveCandidatesToTrash(
+      override suspend fun deleteCandidatesPermanently(
         records: List<ScanCandidateRecord>,
         userExcludedPaths: Set<Path>,
       ): BatchTrashMoveSummary =
-        trashRepository.moveCandidatesToTrash(records, userExcludedPaths)
+        trashRepository.deleteCandidatesPermanently(records, userExcludedPaths)
       override suspend fun repairStaleMediaStore(
         records: List<ScanCandidateRecord>,
         userExcludedPaths: Set<Path>,

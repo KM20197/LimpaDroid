@@ -50,13 +50,9 @@ interface TrashController {
   val isBatchCleanupRunning: Flow<Boolean>
     get() = flowOf(false)
 
-  suspend fun reconcileAndPurgeOnStartup()
   suspend fun refreshSystemTrashStats() {}
-  suspend fun restoreEntry(entryId: String): TrashRestoreResult
-  suspend fun deletePermanently(entryId: String): PurgeSummary
-  suspend fun emptyTrash(): PurgeSummary
 
-  suspend fun moveCandidatesToTrash(
+  suspend fun deleteCandidatesPermanently(
     records: List<ScanCandidateRecord>,
     userExcludedPaths: Set<Path> = emptySet(),
   ): BatchTrashMoveSummary = BatchTrashMoveSummary(emptyList(), 0L, 0, 0)
@@ -85,7 +81,7 @@ interface TrashController {
     val trashRecords = records.filter {
       it.candidate.ruleId != SuperfluousRuleId.STALE_MEDIASTORE.ruleId
     }
-    val trashSummary = moveCandidatesToTrash(
+    val trashSummary = deleteCandidatesPermanently(
       records = trashRecords,
       userExcludedPaths = userExcludedPaths,
     )
@@ -126,30 +122,19 @@ class WorkManagerTrashController(
     }.getOrDefault(flowOf(false))
   }
 
-  override suspend fun reconcileAndPurgeOnStartup() {
-    schedulePeriodicPurge()
-    trashRepository.reconcilePendingAndRebuildIndex()
-    trashRepository.purgeExpired()
-  }
 
   override suspend fun refreshSystemTrashStats() {
     trashRepository.refreshSystemTrashStats()
   }
 
-  override suspend fun restoreEntry(entryId: String): TrashRestoreResult =
-    trashRepository.restoreEntry(entryId)
 
-  override suspend fun deletePermanently(entryId: String): PurgeSummary =
-    trashRepository.deletePermanently(entryId)
 
-  override suspend fun emptyTrash(): PurgeSummary =
-    trashRepository.emptyTrash()
 
-  override suspend fun moveCandidatesToTrash(
+  override suspend fun deleteCandidatesPermanently(
     records: List<ScanCandidateRecord>,
     userExcludedPaths: Set<Path>,
   ): BatchTrashMoveSummary =
-    trashRepository.moveCandidatesToTrash(records = records, userExcludedPaths = userExcludedPaths)
+    trashRepository.deleteCandidatesPermanently(records = records, userExcludedPaths = userExcludedPaths)
 
   override suspend fun repairStaleMediaStore(
     records: List<ScanCandidateRecord>,

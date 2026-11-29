@@ -298,14 +298,9 @@ class HomeViewModelTest {
     override val inTrashEntries: Flow<List<TrashEntry>> = flowOf(emptyList())
     override val trashStats: Flow<TrashStats> = statsFlow
     override val recentHistory: Flow<List<OperationHistoryRecord>> = flowOf(emptyList())
-    override suspend fun reconcileAndPurgeOnStartup() = Unit
     override suspend fun refreshSystemTrashStats() {
       refreshSystemTrashCalls += 1
     }
-    override suspend fun restoreEntry(entryId: String): TrashRestoreResult =
-      TrashRestoreResult.MissingPayload("empty")
-    override suspend fun deletePermanently(entryId: String): PurgeSummary = PurgeSummary(0, 0L)
-    override suspend fun emptyTrash(): PurgeSummary = PurgeSummary(0, 0L)
 
     override suspend fun runBatchCleanup(
       sessionId: String?,
