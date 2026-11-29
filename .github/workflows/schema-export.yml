@@ -1,0 +1,48 @@
+name: Exporta schema Room (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-schema:
+    name: Gera app/schemas via KSP
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK (API 37)
+        uses: android-actions/setup-android@v4.0.4
+
+      - name: Install Android 17 SDK Platform & Build Tools
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --channel=3 --licenses > /dev/null || true
+          sdkmanager --channel=3 \
+            "platforms;android-37.0" \
+            "build-tools;36.0.0"
+
+      - name: Set up Gradle Cache
+        uses: gradle/actions/setup-gradle@v6.4.1
+
+      - name: Gera schemas via KSP
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:kspDebugKotlin --stacktrace
+
+      - name: Upload schemas
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: room-schemas
+          path: app/schemas
+          if-no-files-found: error
