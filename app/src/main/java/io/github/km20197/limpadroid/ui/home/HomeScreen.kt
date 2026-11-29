@@ -105,7 +105,6 @@ fun HomeScreen(
   viewModel: HomeViewModel,
   onOpenDiagnostic: () -> Unit,
   onOpenScanDetails: () -> Unit,
-  onOpenTrash: () -> Unit,
   onOpenHistory: () -> Unit,
   modifier: Modifier = Modifier,
   onOpenCategoryResults: (Category) -> Unit = {},
@@ -373,91 +372,13 @@ fun HomeScreen(
             }
           }
 
-          ElevatedCard(
+          OutlinedButton(
+            onClick = onOpenHistory,
             modifier = Modifier
-              .fillMaxWidth()
-              .testTag("card_trash_summary"),
-            colors = CardDefaults.elevatedCardColors(
-              containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-            ),
+              .heightIn(min = 48.dp)
+              .testTag("home_open_history_button"),
           ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Filled.AutoDelete,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-                Text(
-                  text = stringResource(R.string.home_trash_title),
-                  style = MaterialTheme.typography.titleMedium,
-                  modifier = Modifier.semantics { heading() },
-                )
-              }
-              Text(
-                text = stringResource(
-                  R.string.home_trash_metrics_format,
-                  ByteFormatter.format(uiState.trashStats.inTrashBytes),
-                  uiState.trashStats.inTrashCount,
-                  uiState.trashStats.expiringSoonCount,
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("home_trash_metrics"),
-              )
-              if (uiState.trashStats.systemTrashCount > 0) {
-                Text(
-                  text = stringResource(
-                    R.string.home_trash_system_format,
-                    ByteFormatter.format(uiState.trashStats.systemTrashBytes),
-                    uiState.trashStats.systemTrashCount,
-                  ),
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.testTag("home_trash_system_metrics"),
-                )
-              }
-              Text(
-                text = stringResource(
-                  R.string.home_trash_freed_format,
-                  ByteFormatter.format(uiState.trashStats.freedBytes),
-                ),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.testTag("home_trash_freed"),
-              )
-              Text(
-                text = stringResource(R.string.home_trash_warning),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                FilledTonalButton(
-                  onClick = onOpenTrash,
-                  modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("home_open_trash_button"),
-                ) {
-                  Text(stringResource(R.string.home_open_trash))
-                }
-                OutlinedButton(
-                  onClick = onOpenHistory,
-                  modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("home_open_history_button"),
-                ) {
-                  Text(stringResource(R.string.home_open_history))
-                }
-              }
-            }
+            Text(stringResource(R.string.home_open_history))
           }
 
           Spacer(modifier = Modifier.height(4.dp))
