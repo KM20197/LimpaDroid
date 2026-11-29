@@ -13,11 +13,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     ScanCandidateEntity::class,
     ScanErrorEntity::class,
     HashCacheEntity::class,
-    TrashEntryEntity::class,
     OperationHistoryEntity::class,
     KnownAppEntity::class,
   ],
-  version = 4,
+  version = 5,
   exportSchema = true,
 )
 abstract class LimpaDroidDatabase : RoomDatabase() {
@@ -25,7 +24,6 @@ abstract class LimpaDroidDatabase : RoomDatabase() {
   abstract fun scanCandidateDao(): ScanCandidateDao
   abstract fun scanErrorDao(): ScanErrorDao
   abstract fun hashCacheDao(): HashCacheDao
-  abstract fun trashEntryDao(): TrashEntryDao
   abstract fun operationHistoryDao(): OperationHistoryDao
   abstract fun knownAppDao(): KnownAppDao
 
@@ -105,6 +103,15 @@ abstract class LimpaDroidDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        // Lixeira interna removida: itens remanescentes não são mais gerenciados pelo app.
+        db.execSQL("DROP INDEX IF EXISTS `index_trash_entries_state_expiresAt`")
+        db.execSQL("DROP INDEX IF EXISTS `index_trash_entries_deletedAt`")
+        db.execSQL("DROP TABLE IF EXISTS `trash_entries`")
+      }
+    }
+
     @Volatile
     private var instance: LimpaDroidDatabase? = null
 
@@ -115,7 +122,7 @@ abstract class LimpaDroidDatabase : RoomDatabase() {
           LimpaDroidDatabase::class.java,
           "limpadroid.db",
         )
-          .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+          .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
           .build()
           .also { db ->
             instance = db

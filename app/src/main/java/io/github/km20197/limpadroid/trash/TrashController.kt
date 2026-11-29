@@ -44,7 +44,6 @@ data class CleanupBatchResult(
 )
 
 interface TrashController {
-  val inTrashEntries: Flow<List<TrashEntry>>
   val trashStats: Flow<TrashStats>
   val recentHistory: Flow<List<OperationHistoryRecord>>
   val isBatchCleanupRunning: Flow<Boolean>
@@ -110,7 +109,6 @@ class WorkManagerTrashController(
 
   private val json = Json { ignoreUnknownKeys = true }
 
-  override val inTrashEntries: Flow<List<TrashEntry>> = trashRepository.inTrashEntries
   override val trashStats: Flow<TrashStats> = trashRepository.trashStats
   override val recentHistory: Flow<List<OperationHistoryRecord>> = trashRepository.recentHistory
 

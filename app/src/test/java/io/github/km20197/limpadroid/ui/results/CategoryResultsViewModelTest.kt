@@ -352,7 +352,6 @@ class CategoryResultsViewModelTest {
     var lastRepairedIds: List<Long> = emptyList()
     var lastExcludedPaths: Set<String> = emptySet()
 
-    override val inTrashEntries: Flow<List<TrashEntry>> = flowOf(emptyList())
     override val trashStats: Flow<TrashStats> = flowOf(TrashStats())
     override val recentHistory: Flow<List<OperationHistoryRecord>> = flowOf(emptyList())
 

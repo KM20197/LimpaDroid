@@ -3,8 +3,6 @@ package io.github.km20197.limpadroid.trash
 import io.github.km20197.limpadroid.data.db.OperationHistoryDao
 import io.github.km20197.limpadroid.data.db.OperationHistoryEntity
 import io.github.km20197.limpadroid.data.db.ScanCandidateDao
-import io.github.km20197.limpadroid.data.db.TrashEntryDao
-import io.github.km20197.limpadroid.data.db.TrashEntryEntity
 import io.github.km20197.limpadroid.data.fs.StorageRootResolution
 import io.github.km20197.limpadroid.data.fs.StorageVolumeResolver
 import io.github.km20197.limpadroid.data.log.ScanLogger
@@ -48,7 +46,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class TrashRepository(
-  private val trashEntryDao: TrashEntryDao,
   private val operationHistoryDao: OperationHistoryDao,
   private val storageVolumeResolver: StorageVolumeResolver,
   private val mediaScannerHook: MediaScannerHook,
@@ -65,22 +62,8 @@ class TrashRepository(
   private val mutex = Mutex()
   private val _systemTrashStats = MutableStateFlow(SystemTrashStats())
 
-  val inTrashEntries: Flow<List<TrashEntry>> =
-    trashEntryDao.observeInTrashEntries().map { list -> list.map { it.toDomain() } }
-
-  val trashStats: Flow<TrashStats> = combine(
-    trashEntryDao.observeInTrashEntries(),
-    trashEntryDao.observePurgedEntries(),
-    _systemTrashStats,
-  ) { active, purged, systemTrash ->
-    val now = clock.nowMillis()
-    val soonThreshold = now + EXPIRING_SOON_MILLIS
+  val trashStats: Flow<TrashStats> = _systemTrashStats.map { systemTrash ->
     TrashStats(
-      inTrashCount = active.size,
-      inTrashBytes = active.sumOf { it.sizeBytes },
-      expiringSoonCount = active.count { it.expiresAt <= soonThreshold },
-      purgedCount = purged.size,
-      freedBytes = purged.sumOf { it.sizeBytes },
       systemTrashCount = systemTrash.itemCount,
       systemTrashBytes = systemTrash.totalBytes,
     )
@@ -88,9 +71,6 @@ class TrashRepository(
 
   val recentHistory: Flow<List<OperationHistoryRecord>> =
     operationHistoryDao.observeRecent().map { list -> list.map { it.toDomain() } }
-
-  suspend fun getEntry(id: String): TrashEntry? =
-    trashEntryDao.getById(id)?.toDomain()
 
   suspend fun refreshSystemTrashStats() {
     val stats = try {
@@ -101,291 +81,6 @@ class TrashRepository(
       return
     }
     _systemTrashStats.value = stats
-  }
-
-  private suspend fun moveToTrashUnlocked(
-    candidate: Candidate,
-    expectedSizeBytes: Long? = candidate.sizeBytes,
-    expectedMtime: Long? = candidate.lastModified,
-    userExcludedPaths: Set<Path> = emptySet(),
-    forceCopyFallback: Boolean = false,
-    scanMediaImmediately: Boolean = true,
-    onBeforePostMovePersistenceForTest: (suspend () -> Unit)? = null,
-  ): TrashMoveResult {
-    val rootResolution = storageVolumeResolver.resolvePrimarySharedStorage()
-    val storageRoot = when (rootResolution) {
-      is StorageRootResolution.Available -> rootResolution.rootPath
-      is StorageRootResolution.Unavailable -> {
-        return TrashMoveResult.Failed("Armazenamento indisponível: ${rootResolution.reason}")
-      }
-    }
-
-    val pathGuard = DefaultPathGuard(
-      rawStorageRoot = storageRoot,
-      applicationId = applicationId,
-      userExcludedPaths = userExcludedPaths,
-    )
-    val sourcePath = Paths.get(candidate.path)
-    when (val guard = pathGuard.validate(sourcePath)) {
-      is PathGuardResult.Allowed -> Unit
-      is PathGuardResult.Rejected -> {
-        scanLogger.logEvent("TRASH_MOVE_REJECTED", "path=${candidate.path} reason=${guard.reason}")
-        return TrashMoveResult.Rejected(guard.detail)
-      }
-    }
-
-    if (!Files.exists(sourcePath, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(sourcePath)) {
-      return TrashMoveResult.StaleCandidate("Arquivo ausente ou inválido na origem: ${candidate.path}")
-    }
-
-    if (Files.isDirectory(sourcePath, LinkOption.NOFOLLOW_LINKS) &&
-      pathGuard.hasProtectedDescendant(sourcePath)
-    ) {
-      scanLogger.logEvent(
-        "TRASH_MOVE_REJECTED",
-        "path=${candidate.path} reason=CONTAINS_PROTECTED_DESCENDANT",
-      )
-      return TrashMoveResult.Rejected(
-        "Diretório contém subcaminho protegido e não pode ser movido: ${candidate.path}",
-      )
-    }
-
-    var verifiedSha256: String? = null
-    if (Files.isRegularFile(sourcePath, LinkOption.NOFOLLOW_LINKS)) {
-      val currentSize = Files.size(sourcePath)
-      val currentMtime = Files.getLastModifiedTime(sourcePath, LinkOption.NOFOLLOW_LINKS).toMillis()
-      if (expectedSizeBytes != null && currentSize != expectedSizeBytes) {
-        return TrashMoveResult.StaleCandidate("Arquivo modificado (tamanho divergente) antes da movimentação.")
-      }
-      if (expectedMtime != null && currentMtime != expectedMtime) {
-        return TrashMoveResult.StaleCandidate("Arquivo modificado (data divergente) antes da movimentação.")
-      }
-      val expectedSha256 = if (candidate.category == Category.DUPLICATE) {
-        candidate.groupId?.takeIf { isValidSha256Hex(it) }
-      } else {
-        null
-      }
-      if (expectedSha256 != null) {
-        val currentSha256 = runCatching { Hasher.sha256(sourcePath) }.getOrNull()
-        if (currentSha256 == null || !currentSha256.equals(expectedSha256, ignoreCase = true)) {
-          return TrashMoveResult.StaleCandidate(
-            "Arquivo modificado (hash SHA-256 divergente) antes da movimentação.",
-          )
-        }
-        verifiedSha256 = currentSha256
-      }
-    }
-
-    val now = clock.nowMillis()
-    val expiresAt = now + TrashEntry.RETENTION_MILLIS
-    val entryId = UUID.randomUUID().toString()
-    val trashRoot = trashStorage.resolveTrashRoot(pathGuard.storageRoot)
-    val lowSpaceReason = checkFreeSpaceForCleanup(
-      targetPath = trashRoot,
-      extraRequiredBytes = if (forceCopyFallback) candidate.sizeBytes else 0L,
-    )
-    if (lowSpaceReason != null) {
-      scanLogger.logEvent("TRASH_MOVE_LOW_SPACE", "path=${candidate.path} reason=$lowSpaceReason")
-      return TrashMoveResult.Failed(lowSpaceReason)
-    }
-    val entryDir = trashStorage.allocateEntryDir(trashRoot, entryId, now)
-    val plannedTrashPath = trashStorage.resolvePayloadPath(entryDir)
-
-    val pendingEntity = TrashEntryEntity(
-      id = entryId,
-      originalPath = sourcePath.toString(),
-      trashPath = plannedTrashPath.toString(),
-      sizeBytes = candidate.sizeBytes,
-      sha256 = verifiedSha256,
-      originalMtime = candidate.lastModified,
-      category = candidate.category.name,
-      ruleId = candidate.ruleId,
-      deletedAt = now,
-      expiresAt = expiresAt,
-      state = TrashEntryState.PENDING.name,
-    )
-    trashEntryDao.upsert(pendingEntity)
-
-    var daoMovedUpdated = false
-    var historyInserted = false
-    return try {
-      val movedInfo = trashStorage.moveToTrash(
-        source = sourcePath,
-        trashRoot = trashRoot,
-        entryDir = entryDir,
-        precomputedSha256 = verifiedSha256,
-        forceCopyFallback = forceCopyFallback,
-        metadataBuilder = { dest, size, sha, mtime ->
-          TrashMetadataPayload(
-            id = entryId,
-            originalPath = sourcePath.toString(),
-            trashPath = dest.toString(),
-            sizeBytes = size,
-            sha256 = sha,
-            originalMtime = mtime,
-            category = candidate.category.name,
-            ruleId = candidate.ruleId,
-            deletedAt = now,
-            expiresAt = expiresAt,
-          )
-        },
-      )
-
-      onBeforePostMovePersistenceForTest?.invoke()
-
-      trashEntryDao.updateMovedState(
-        id = entryId,
-        state = TrashEntryState.IN_TRASH.name,
-        trashPath = movedInfo.trashPath.toString(),
-        sizeBytes = movedInfo.sizeBytes,
-        sha256 = movedInfo.sha256,
-        originalMtime = movedInfo.originalMtime,
-        failureReason = null,
-      )
-      daoMovedUpdated = true
-
-      operationHistoryDao.insert(
-        OperationHistoryEntity(
-          operationType = OperationType.MOVE_TO_TRASH.name,
-          category = candidate.category.name,
-          itemCount = 1,
-          totalBytes = movedInfo.sizeBytes,
-          timestamp = now,
-          detail = sourcePath.fileName?.toString(),
-        ),
-      )
-      historyInserted = true
-
-      if (scanMediaImmediately) {
-        mediaScannerHook.scanPaths(listOf(sourcePath.toString()))
-      }
-      scanLogger.logEvent(
-        "TRASH_MOVED",
-        "id=$entryId rule=${candidate.ruleId} bytes=${movedInfo.sizeBytes} path=$sourcePath",
-      )
-
-      TrashMoveResult.Moved(
-        pendingEntity.copy(
-          state = TrashEntryState.IN_TRASH.name,
-          trashPath = movedInfo.trashPath.toString(),
-          sizeBytes = movedInfo.sizeBytes,
-          sha256 = movedInfo.sha256,
-          originalMtime = movedInfo.originalMtime,
-        ).toDomain(),
-      )
-    } catch (t: Throwable) {
-      withContext(NonCancellable) {
-        val sourceExists = Files.exists(sourcePath, LinkOption.NOFOLLOW_LINKS)
-        val payloadExists = Files.exists(plannedTrashPath, LinkOption.NOFOLLOW_LINKS)
-
-        if (!sourceExists && payloadExists) {
-          val recoveredSize = if (Files.isRegularFile(plannedTrashPath, LinkOption.NOFOLLOW_LINKS)) {
-            runCatching { Files.size(plannedTrashPath) }.getOrDefault(candidate.sizeBytes)
-          } else {
-            candidate.sizeBytes
-          }
-          val recoveredMtime = runCatching {
-            Files.getLastModifiedTime(plannedTrashPath, LinkOption.NOFOLLOW_LINKS).toMillis()
-          }.getOrDefault(candidate.lastModified)
-          val metadataPath = trashStorage.resolveMetadataPath(entryDir)
-          if (!Files.exists(metadataPath, LinkOption.NOFOLLOW_LINKS)) {
-            runCatching {
-              trashStorage.writeMetadata(
-                metadataPath,
-                TrashMetadataPayload(
-                  id = entryId,
-                  originalPath = sourcePath.toString(),
-                  trashPath = plannedTrashPath.toString(),
-                  sizeBytes = recoveredSize,
-                  sha256 = verifiedSha256,
-                  originalMtime = recoveredMtime,
-                  category = candidate.category.name,
-                  ruleId = candidate.ruleId,
-                  deletedAt = now,
-                  expiresAt = expiresAt,
-                ),
-              )
-            }
-          }
-
-          val promoted = if (daoMovedUpdated) {
-            true
-          } else {
-            runCatching {
-              trashEntryDao.updateMovedState(
-                id = entryId,
-                state = TrashEntryState.IN_TRASH.name,
-                trashPath = plannedTrashPath.toString(),
-                sizeBytes = recoveredSize,
-                sha256 = verifiedSha256,
-                originalMtime = recoveredMtime,
-                failureReason = null,
-              )
-            }.isSuccess
-          }
-
-          if (!historyInserted) {
-            runCatching {
-              operationHistoryDao.insert(
-                OperationHistoryEntity(
-                  operationType = OperationType.MOVE_TO_TRASH.name,
-                  category = candidate.category.name,
-                  itemCount = 1,
-                  totalBytes = recoveredSize,
-                  timestamp = now,
-                  detail = sourcePath.fileName?.toString(),
-                ),
-              )
-            }
-          }
-
-          if (scanMediaImmediately) {
-            runCatching { mediaScannerHook.scanPaths(listOf(sourcePath.toString())) }
-          }
-          scanLogger.logEvent(
-            "TRASH_MOVED_RECOVERED",
-            "id=$entryId rule=${candidate.ruleId} bytes=$recoveredSize path=$sourcePath promoted=$promoted",
-          )
-
-          if (t is CancellationException) {
-            throw t
-          }
-          if (promoted) {
-            return@withContext TrashMoveResult.Moved(
-              pendingEntity.copy(
-                state = TrashEntryState.IN_TRASH.name,
-                trashPath = plannedTrashPath.toString(),
-                sizeBytes = recoveredSize,
-                sha256 = verifiedSha256,
-                originalMtime = recoveredMtime,
-              ).toDomain(),
-            )
-          }
-          return@withContext TrashMoveResult.Failed(t.message ?: t.javaClass.simpleName)
-        }
-
-        if (sourceExists && payloadExists) {
-          runCatching { trashStorage.deleteTrashedPayload(trashRoot, plannedTrashPath) }
-        }
-
-        val reason = t.message ?: t.javaClass.simpleName
-        runCatching {
-          trashEntryDao.updateLifecycleState(
-            id = entryId,
-            state = TrashEntryState.FAILED.name,
-            restoredAt = null,
-            restoredPath = null,
-            purgedAt = null,
-            failureReason = reason,
-          )
-        }
-        scanLogger.logEvent("TRASH_MOVE_FAILED", "id=$entryId path=$sourcePath reason=$reason")
-        if (t is CancellationException) {
-          throw t
-        }
-        TrashMoveResult.Failed(reason)
-      }
-    }
   }
 
   private sealed interface PermanentDeleteResult {
@@ -662,24 +357,6 @@ class TrashRepository(
     val guard = DefaultPathGuard(rawStorageRoot = rootResolution.rootPath, applicationId = applicationId)
     return trashStorage.resolveTrashRoot(guard.storageRoot)
   }
-
-  private fun TrashEntryEntity.toDomain(): TrashEntry = TrashEntry(
-    id = id,
-    originalPath = originalPath,
-    trashPath = trashPath,
-    sizeBytes = sizeBytes,
-    sha256 = sha256,
-    originalMtime = originalMtime,
-    category = runCatching { Category.valueOf(category) }.getOrDefault(Category.SUPERFLUOUS),
-    ruleId = ruleId,
-    deletedAt = deletedAt,
-    expiresAt = expiresAt,
-    state = runCatching { TrashEntryState.valueOf(state) }.getOrDefault(TrashEntryState.IN_TRASH),
-    restoredAt = restoredAt,
-    restoredPath = restoredPath,
-    purgedAt = purgedAt,
-    failureReason = failureReason,
-  )
 
   private fun OperationHistoryEntity.toDomain(): OperationHistoryRecord = OperationHistoryRecord(
     id = id,

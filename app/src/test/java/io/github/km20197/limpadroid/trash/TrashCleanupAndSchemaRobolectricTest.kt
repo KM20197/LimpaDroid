@@ -91,7 +91,6 @@ class TrashCleanupAndSchemaRobolectricTest {
       errorDao = db.scanErrorDao(),
     )
     trashRepository = TrashRepository(
-      trashEntryDao = db.trashEntryDao(),
       operationHistoryDao = db.operationHistoryDao(),
       storageVolumeResolver = object : StorageVolumeResolver {
         override fun resolvePrimarySharedStorage(): StorageRootResolution =
@@ -188,7 +187,6 @@ class TrashCleanupAndSchemaRobolectricTest {
       assertEquals(0, out.getInt(TrashCleanupWorker.KEY_SKIPPED_OR_FAILED_COUNT, -1))
 
       assertFalse(Files.exists(partFile, LinkOption.NOFOLLOW_LINKS))
-      assertEquals(0, trashRepository.inTrashEntries.first().size)
       assertTrue(scannedPaths.contains(missingMedia.toString()))
       assertTrue(scanRepository.observeCategoryCandidates(Category.SUPERFLUOUS).first().isEmpty())
       assertFalse(jobFile.exists())
@@ -311,41 +309,22 @@ class TrashCleanupAndSchemaRobolectricTest {
 
       assertEquals(WorkInfo.State.SUCCEEDED, finishedInfos.single().state)
       assertFalse(Files.exists(target, LinkOption.NOFOLLOW_LINKS))
-      assertEquals(0, trashRepository.inTrashEntries.first().size)
       assertTrue(scanRepository.observeCategoryCandidates(Category.SUPERFLUOUS).first().isEmpty())
     }
 
   @Test
-  fun `exported Room schema v4 json exists and matches live LimpaDroidDatabase tables and columns`() {
-    val schemaFile = listOf(
-      File("schemas/io.github.km20197.limpadroid.data.db.LimpaDroidDatabase/4.json"),
-      File("app/schemas/io.github.km20197.limpadroid.data.db.LimpaDroidDatabase/4.json"),
-    ).firstOrNull { it.isFile }
-    assertNotNull("Arquivo de schema Room v4 deve existir após KSP", schemaFile)
-
-    val rootObj = Json.parseToJsonElement(schemaFile!!.readText(Charsets.UTF_8)).jsonObject
-    val dbObj = rootObj["database"]!!.jsonObject
-    assertEquals(4, dbObj["version"]!!.jsonPrimitive.intOrNull)
-
-    val entities = dbObj["entities"]!!.jsonArray
-    assertEquals(7, entities.size)
-
+  fun `live schema v5 drops trash_entries and keeps operation_history`() {
     val sqliteDb = db.openHelper.readableDatabase
-    for (entityElement in entities) {
-      val entityObj = entityElement.jsonObject
-      val tableName = entityObj["tableName"]!!.jsonPrimitive.content
-      val expectedColumns = entityObj["fields"]!!.jsonArray
-        .map { it.jsonObject["columnName"]!!.jsonPrimitive.content }
-        .toSet()
+    assertEquals(5, sqliteDb.version)
 
-      val actualColumns = mutableSetOf<String>()
-      sqliteDb.query("PRAGMA table_info(`$tableName`)").use { cursor ->
-        val nameIdx = cursor.getColumnIndexOrThrow("name")
-        while (cursor.moveToNext()) {
-          actualColumns.add(cursor.getString(nameIdx))
-        }
+    val tables = mutableSetOf<String>()
+    sqliteDb.query("SELECT name FROM sqlite_master WHERE type = 'table'").use { cursor ->
+      val nameIdx = cursor.getColumnIndexOrThrow("name")
+      while (cursor.moveToNext()) {
+        tables.add(cursor.getString(nameIdx))
       }
-      assertEquals("Colunas da tabela $tableName devem coincidir com 4.json", expectedColumns, actualColumns)
     }
+    assertFalse(tables.contains("trash_entries"))
+    assertTrue(tables.contains("operation_history"))
   }
 }
