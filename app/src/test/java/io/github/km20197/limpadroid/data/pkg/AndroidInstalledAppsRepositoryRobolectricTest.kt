@@ -346,6 +346,7 @@ class AndroidInstalledAppsRepositoryRobolectricTest {
         LimpaDroidDatabase.MIGRATION_1_2,
         LimpaDroidDatabase.MIGRATION_2_3,
         LimpaDroidDatabase.MIGRATION_3_4,
+        LimpaDroidDatabase.MIGRATION_4_5,
       )
       .allowMainThreadQueries()
       .build()

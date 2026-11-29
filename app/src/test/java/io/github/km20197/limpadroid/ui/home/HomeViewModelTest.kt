@@ -295,7 +295,6 @@ class HomeViewModelTest {
 
     var refreshSystemTrashCalls = 0
 
-    override val inTrashEntries: Flow<List<TrashEntry>> = flowOf(emptyList())
     override val trashStats: Flow<TrashStats> = statsFlow
     override val recentHistory: Flow<List<OperationHistoryRecord>> = flowOf(emptyList())
     override suspend fun refreshSystemTrashStats() {

@@ -818,7 +818,6 @@ class LimpaDroidRobolectricTest {
         StorageRootResolution.Available(rootPath = rootPath, volumeDescription = "Armazenamento de teste")
     }
     val trashRepository = TrashRepository(
-      trashEntryDao = db.trashEntryDao(),
       operationHistoryDao = db.operationHistoryDao(),
       storageVolumeResolver = volumeResolver,
       mediaScannerHook = MediaScannerHook { },
@@ -956,7 +955,6 @@ class LimpaDroidRobolectricTest {
       )
 
     override val trashController: TrashController = object : TrashController {
-      override val inTrashEntries: Flow<List<TrashEntry>> = trashRepository.inTrashEntries
       override val trashStats: Flow<TrashStats> = trashRepository.trashStats
       override val recentHistory: Flow<List<OperationHistoryRecord>> = trashRepository.recentHistory
       override suspend fun deleteCandidatesPermanently(

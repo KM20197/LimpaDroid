@@ -213,7 +213,6 @@ class DefaultAppContainer(
 
   override val trashRepository: TrashRepository by lazy {
     TrashRepository(
-      trashEntryDao = database.trashEntryDao(),
       operationHistoryDao = database.operationHistoryDao(),
       storageVolumeResolver = volumeResolver,
       mediaScannerHook = mediaScannerHook,
