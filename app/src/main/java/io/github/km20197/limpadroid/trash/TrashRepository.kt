@@ -243,6 +243,59 @@ class TrashRepository(
     }
   }
 
+  /** Localiza a pasta da lixeira antiga. Retorna null se não existir ou se for link simbólico. */
+  private fun resolveLegacyTrashDirOrNull(): Path? {
+    val root = (storageVolumeResolver.resolvePrimarySharedStorage() as? StorageRootResolution.Available)
+      ?.rootPath ?: return null
+    val dir = root.resolve("Documents").resolve("LimpaDroid").resolve(LEGACY_TRASH_DIR_NAME)
+    if (Files.isSymbolicLink(dir) || !Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return null
+    return dir
+  }
+
+  suspend fun inspectLegacyTrash(): LegacyTrashInfo? = withContext(Dispatchers.IO) {
+    val dir = resolveLegacyTrashDirOrNull() ?: return@withContext null
+    var count = 0
+    var bytes = 0L
+    Files.walkFileTree(
+      dir,
+      object : java.nio.file.SimpleFileVisitor<Path>() {
+        override fun visitFile(
+          file: Path,
+          attrs: java.nio.file.attribute.BasicFileAttributes,
+        ): java.nio.file.FileVisitResult {
+          if (attrs.isRegularFile && !attrs.isSymbolicLink) {
+            count += 1
+            bytes += attrs.size()
+          }
+          return java.nio.file.FileVisitResult.CONTINUE
+        }
+
+        override fun visitFileFailed(file: Path, exc: java.io.IOException): java.nio.file.FileVisitResult =
+          java.nio.file.FileVisitResult.CONTINUE
+      },
+    )
+    LegacyTrashInfo(fileCount = count, totalBytes = bytes)
+  }
+
+  /** Exclui definitivamente a pasta da lixeira antiga. Deve ser chamada somente após confirmação do usuário. */
+  suspend fun deleteLegacyTrash(): PurgeSummary = mutex.withLock {
+    val dir = resolveLegacyTrashDirOrNull() ?: return@withLock PurgeSummary(0, 0L)
+    val info = inspectLegacyTrash() ?: return@withLock PurgeSummary(0, 0L)
+    val removed = permanentDeleter.deletePathPermanently(dir)
+    operationHistoryDao.insert(
+      OperationHistoryEntity(
+        operationType = OperationType.DELETE_PERMANENT.name,
+        category = null,
+        itemCount = info.fileCount,
+        totalBytes = info.totalBytes,
+        timestamp = clock.nowMillis(),
+        detail = "Lixeira de versões anteriores (migração)",
+      ),
+    )
+    scanLogger.logEvent("LEGACY_TRASH_DELETED", "files=${removed.size} bytes=${info.totalBytes}")
+    PurgeSummary(purgedCount = info.fileCount, freedBytes = info.totalBytes)
+  }
+
   suspend fun repairStaleMediaStore(
     records: List<ScanCandidateRecord>,
     userExcludedPaths: Set<Path> = emptySet(),
@@ -353,3 +406,5 @@ class TrashRepository(
     PurgeSummary(purgedCount = result.purgedCount, freedBytes = result.freedBytes)
   }
 }
+
+private const val LEGACY_TRASH_DIR_NAME = ".lixeira"

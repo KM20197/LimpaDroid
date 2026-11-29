@@ -9,6 +9,7 @@ import io.github.km20197.limpadroid.data.permission.PermissionChecker
 import io.github.km20197.limpadroid.data.prefs.AppPreferencesRepository
 import io.github.km20197.limpadroid.domain.model.Category
 import io.github.km20197.limpadroid.domain.model.CategorySummary
+import io.github.km20197.limpadroid.domain.model.LegacyTrashInfo
 import io.github.km20197.limpadroid.domain.model.OverallCleanupOverview
 import io.github.km20197.limpadroid.domain.model.ScanScope
 import io.github.km20197.limpadroid.domain.model.ScanSession
@@ -44,6 +45,7 @@ data class HomeUiState(
   val isCleanupRunning: Boolean = false,
   val isTotalCleanupConfirmationVisible: Boolean = false,
   val totalCleanupFeedback: CategoryResultsFeedback? = null,
+  val legacyTrashInfo: LegacyTrashInfo? = null,
 )
 
 class HomeViewModel(
@@ -65,6 +67,15 @@ class HomeViewModel(
   private val isSubmittingTotalCleanup = MutableStateFlow(false)
 
   init {
+    viewModelScope.launch {
+      try {
+        maybeOfferLegacyTrashCleanup()
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        // Falha na verificação não impede a abertura da tela.
+      }
+    }
     viewModelScope.launch {
       try {
         scanController.reconcileInterruptedSessions()
@@ -285,6 +296,38 @@ class HomeViewModel(
     }
   }
 
+  private suspend fun maybeOfferLegacyTrashCleanup() {
+    val state = preferencesRepository?.legacyTrashPromptState?.first()
+    if (state == LEGACY_TRASH_STATE_DONE || state == LEGACY_TRASH_STATE_DECLINED) return
+    val info = trashController.inspectLegacyTrash()
+    if (info == null) {
+      preferencesRepository?.setLegacyTrashPromptState(LEGACY_TRASH_STATE_DONE)
+      return
+    }
+    _uiState.update { it.copy(legacyTrashInfo = info) }
+  }
+
+  fun confirmLegacyTrashCleanup() {
+    _uiState.update { it.copy(legacyTrashInfo = null) }
+    viewModelScope.launch {
+      try {
+        trashController.deleteLegacyTrash()
+        preferencesRepository?.setLegacyTrashPromptState(LEGACY_TRASH_STATE_DONE)
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        // Sem marcação de conclusão: a confirmação será solicitada novamente na próxima abertura.
+      }
+    }
+  }
+
+  fun declineLegacyTrashCleanup() {
+    _uiState.update { it.copy(legacyTrashInfo = null) }
+    viewModelScope.launch {
+      preferencesRepository?.setLegacyTrashPromptState(LEGACY_TRASH_STATE_DECLINED)
+    }
+  }
+
   fun clearTotalCleanupFeedback() {
     _uiState.update { it.copy(totalCleanupFeedback = null) }
   }
@@ -334,3 +377,6 @@ class HomeViewModel(
       ) as T
   }
 }
+
+internal const val LEGACY_TRASH_STATE_DONE = "DONE"
+internal const val LEGACY_TRASH_STATE_DECLINED = "DECLINED"

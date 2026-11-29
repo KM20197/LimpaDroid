@@ -180,6 +180,32 @@ fun HomeScreen(
     viewModel.refreshPermissions()
   }
 
+  uiState.legacyTrashInfo?.let { info ->
+    AlertDialog(
+      onDismissRequest = viewModel::declineLegacyTrashCleanup,
+      title = { Text(stringResource(R.string.legacy_trash_title)) },
+      text = {
+        Text(
+          stringResource(
+            R.string.legacy_trash_body,
+            info.fileCount,
+            ByteFormatter.format(info.totalBytes),
+          ),
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = viewModel::confirmLegacyTrashCleanup) {
+          Text(stringResource(R.string.legacy_trash_confirm))
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = viewModel::declineLegacyTrashCleanup) {
+          Text(stringResource(R.string.legacy_trash_keep))
+        }
+      },
+    )
+  }
+
   if (uiState.isTotalCleanupConfirmationVisible) {
     TotalCleanupConfirmationDialog(
       overview = uiState.cleanupOverview,
