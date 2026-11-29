@@ -111,7 +111,7 @@ class TrashCleanupAndSchemaRobolectricTest {
   }
 
   @Test
-  fun `M5 TrashCleanupWorker moves trash candidates repairs MediaStore removes scan candidates and deletes job file`() =
+  fun `M5 TrashCleanupWorker deletes candidates permanently repairs MediaStore removes scan candidates and deletes job file`() =
     runTest {
       val dlDir = Files.createDirectories(storageRoot.resolve("Download"))
       val partFile = Files.writeString(dlDir.resolve("incompleto.part"), "dados-parciais")
@@ -188,7 +188,7 @@ class TrashCleanupAndSchemaRobolectricTest {
       assertEquals(0, out.getInt(TrashCleanupWorker.KEY_SKIPPED_OR_FAILED_COUNT, -1))
 
       assertFalse(Files.exists(partFile, LinkOption.NOFOLLOW_LINKS))
-      assertEquals(1, trashRepository.inTrashEntries.first().size)
+      assertEquals(0, trashRepository.inTrashEntries.first().size)
       assertTrue(scannedPaths.contains(missingMedia.toString()))
       assertTrue(scanRepository.observeCategoryCandidates(Category.SUPERFLUOUS).first().isEmpty())
       assertFalse(jobFile.exists())
@@ -311,7 +311,7 @@ class TrashCleanupAndSchemaRobolectricTest {
 
       assertEquals(WorkInfo.State.SUCCEEDED, finishedInfos.single().state)
       assertFalse(Files.exists(target, LinkOption.NOFOLLOW_LINKS))
-      assertEquals(1, trashRepository.inTrashEntries.first().size)
+      assertEquals(0, trashRepository.inTrashEntries.first().size)
       assertTrue(scanRepository.observeCategoryCandidates(Category.SUPERFLUOUS).first().isEmpty())
     }
 
