@@ -35,10 +35,15 @@ jobs:
       - name: Set up Gradle Cache
         uses: gradle/actions/setup-gradle@v6.4.1
 
-      - name: Gera schemas via KSP
+      - name: Gera schemas via KSP (sem cache)
         run: |
           chmod +x gradlew
-          ./gradlew :app:kspDebugKotlin --stacktrace
+          ./gradlew :app:kspDebugKotlin --rerun-tasks --no-build-cache --stacktrace
+
+      - name: Lista schemas gerados
+        run: |
+          echo "Conteúdo de app/schemas:"
+          find app/schemas -type f -name "*.json" | sort
 
       - name: Upload schemas
         uses: actions/upload-artifact@v7.0.2
