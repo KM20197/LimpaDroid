@@ -10,6 +10,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import io.github.km20197.limpadroid.domain.model.BatchTrashMoveSummary
+import io.github.km20197.limpadroid.domain.model.LegacyTrashInfo
 import io.github.km20197.limpadroid.domain.model.MediaStoreRepairSummary
 import io.github.km20197.limpadroid.domain.model.OperationHistoryRecord
 import io.github.km20197.limpadroid.domain.model.PurgeSummary
@@ -48,6 +49,9 @@ interface TrashController {
     get() = flowOf(false)
 
   suspend fun refreshSystemTrashStats() {}
+
+  suspend fun inspectLegacyTrash(): LegacyTrashInfo? = null
+  suspend fun deleteLegacyTrash(): PurgeSummary = PurgeSummary(0, 0L)
 
   suspend fun deleteCandidatesPermanently(
     records: List<ScanCandidateRecord>,
@@ -125,6 +129,10 @@ class WorkManagerTrashController(
 
 
 
+
+  override suspend fun inspectLegacyTrash(): LegacyTrashInfo? = trashRepository.inspectLegacyTrash()
+
+  override suspend fun deleteLegacyTrash(): PurgeSummary = trashRepository.deleteLegacyTrash()
 
   override suspend fun deleteCandidatesPermanently(
     records: List<ScanCandidateRecord>,

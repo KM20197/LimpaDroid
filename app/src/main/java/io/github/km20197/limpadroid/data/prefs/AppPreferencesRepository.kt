@@ -23,6 +23,12 @@ import kotlinx.serialization.json.Json
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "limpadroid_prefs")
 
 interface AppPreferencesRepository {
+  /** Estado da confirmação de remoção da lixeira antiga: null (não decidido), DONE ou DECLINED. */
+  val legacyTrashPromptState: Flow<String?>
+    get() = flowOf(null)
+
+  suspend fun setLegacyTrashPromptState(state: String) {}
+
   val notificationPromptHandled: Flow<Boolean>
   val enabledSuperfluousRuleIds: Flow<Set<String>>
   val userExcludedPaths: Flow<Set<String>>
@@ -53,6 +59,15 @@ class DataStoreAppPreferencesRepository(
 ) : AppPreferencesRepository {
 
   private val json = Json { ignoreUnknownKeys = true }
+
+  override val legacyTrashPromptState: Flow<String?> =
+    context.dataStore.data.map { prefs -> prefs[KEY_LEGACY_TRASH_PROMPT_STATE] }
+
+  override suspend fun setLegacyTrashPromptState(state: String) {
+    context.dataStore.edit { prefs ->
+      prefs[KEY_LEGACY_TRASH_PROMPT_STATE] = state
+    }
+  }
 
   override val notificationPromptHandled: Flow<Boolean> =
     context.dataStore.data.map { prefs -> prefs[KEY_NOTIFICATION_PROMPT_HANDLED] ?: false }
@@ -179,6 +194,7 @@ class DataStoreAppPreferencesRepository(
 
   private companion object {
     val KEY_NOTIFICATION_PROMPT_HANDLED = booleanPreferencesKey("notification_prompt_handled")
+    val KEY_LEGACY_TRASH_PROMPT_STATE = stringPreferencesKey("legacy_trash_prompt_state")
     val KEY_ENABLED_SUPERFLUOUS_RULES = stringSetPreferencesKey("enabled_superfluous_rules")
     val KEY_USER_EXCLUDED_PATHS = stringSetPreferencesKey("user_excluded_paths")
     val KEY_DUPLICATE_MIN_SIZE_BYTES = longPreferencesKey("duplicate_min_size_bytes")

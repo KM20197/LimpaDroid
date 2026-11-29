@@ -304,4 +304,8 @@
     <string name="settings_license_title">Licença MIT</string>
     <string name="settings_license_desc">Copyright (c) 2026 Ricardo Coutinho Mello. Fontes embutidas sob SIL OFL 1.1.</string>
     <string name="history_op_delete_permanent">Exclusão definitiva</string>
+    <string name="legacy_trash_title">Remover lixeira de versões anteriores?</string>
+    <string name="legacy_trash_body">Foram encontrados %1$d arquivos (%2$s) na pasta Documents/LimpaDroid/.lixeira, usada por versões anteriores. Esta ação remove esses arquivos definitivamente e não pode ser desfeita.</string>
+    <string name="legacy_trash_confirm">Excluir</string>
+    <string name="legacy_trash_keep">Manter</string>
 </resources>

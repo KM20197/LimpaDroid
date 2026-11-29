@@ -54,3 +54,9 @@ data class MediaStoreRepairSummary(
   val repairedCandidateIds: List<Long>,
   val rejectedOrExistingCount: Int,
 )
+
+/** Pasta da lixeira interna de versões anteriores (Documents/LimpaDroid/.lixeira), ainda presente. */
+data class LegacyTrashInfo(
+  val fileCount: Int,
+  val totalBytes: Long,
+)
