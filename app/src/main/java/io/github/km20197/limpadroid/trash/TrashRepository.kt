@@ -8,12 +8,12 @@ import io.github.km20197.limpadroid.data.fs.StorageVolumeResolver
 import io.github.km20197.limpadroid.data.log.ScanLogger
 import io.github.km20197.limpadroid.domain.fs.DefaultPathGuard
 import io.github.km20197.limpadroid.domain.fs.Hasher
+import io.github.km20197.limpadroid.domain.fs.PermanentDeleter
 import io.github.km20197.limpadroid.domain.fs.MediaScannerHook
 import io.github.km20197.limpadroid.domain.fs.PathGuardResult
 import io.github.km20197.limpadroid.domain.fs.SystemTrashGateway
 import io.github.km20197.limpadroid.domain.fs.SystemTrashPurgeResult
 import io.github.km20197.limpadroid.domain.fs.SystemTrashStats
-import io.github.km20197.limpadroid.domain.fs.TrashStorage
 import io.github.km20197.limpadroid.domain.model.AppClock
 import io.github.km20197.limpadroid.domain.model.BatchTrashMoveSummary
 import io.github.km20197.limpadroid.domain.model.Candidate
@@ -23,11 +23,6 @@ import io.github.km20197.limpadroid.domain.model.OperationHistoryRecord
 import io.github.km20197.limpadroid.domain.model.OperationType
 import io.github.km20197.limpadroid.domain.model.PurgeSummary
 import io.github.km20197.limpadroid.domain.model.ScanCandidateRecord
-import io.github.km20197.limpadroid.domain.model.TrashEntry
-import io.github.km20197.limpadroid.domain.model.TrashEntryState
-import io.github.km20197.limpadroid.domain.model.TrashMetadataPayload
-import io.github.km20197.limpadroid.domain.model.TrashMoveResult
-import io.github.km20197.limpadroid.domain.model.TrashRestoreResult
 import io.github.km20197.limpadroid.domain.model.TrashStats
 import io.github.km20197.limpadroid.domain.scan.rules.DuplicateKeepPolicy
 import java.nio.file.Files
@@ -51,7 +46,7 @@ class TrashRepository(
   private val mediaScannerHook: MediaScannerHook,
   private val scanLogger: ScanLogger,
   private val applicationId: String,
-  private val trashStorage: TrashStorage = TrashStorage(),
+  private val permanentDeleter: PermanentDeleter = PermanentDeleter(),
   private val clock: AppClock = AppClock.System,
   private val scanCandidateDao: ScanCandidateDao? = null,
   private val systemTrashGateway: SystemTrashGateway = SystemTrashGateway.NoOp,
@@ -238,7 +233,7 @@ class TrashRepository(
 
     val freedBytes = candidate.sizeBytes ?: 0L
     return try {
-      trashStorage.deletePathPermanently(sourcePath)
+      permanentDeleter.deletePathPermanently(sourcePath)
       PermanentDeleteResult.Deleted(freedBytes)
     } catch (ce: CancellationException) {
       throw ce
@@ -307,57 +302,6 @@ class TrashRepository(
     )
   }
 
-  private fun checkFreeSpaceForCleanup(
-    targetPath: Path,
-    extraRequiredBytes: Long = 0L,
-  ): String? {
-    val probePath = existingAncestorOrSelf(targetPath)
-    val usableBytes = runCatching { usableSpaceProvider(probePath) }.getOrDefault(0L)
-    val requiredBytes = if (extraRequiredBytes > Long.MAX_VALUE - CLEANUP_SAFETY_MARGIN_BYTES) {
-      Long.MAX_VALUE
-    } else {
-      CLEANUP_SAFETY_MARGIN_BYTES + extraRequiredBytes.coerceAtLeast(0L)
-    }
-    if (usableBytes < requiredBytes) {
-      return "Espaço livre insuficiente para mover com segurança (${usableBytes} B disponíveis; mínimo exigido de ${requiredBytes} B)."
-    }
-    return null
-  }
-
-  private fun existingAncestorOrSelf(path: Path): Path {
-    var current: Path? = path.toAbsolutePath().normalize()
-    while (current != null && !Files.exists(current, LinkOption.NOFOLLOW_LINKS)) {
-      current = current.parent
-    }
-    return current ?: path
-  }
-
-  private fun pruneEmptyDateDirsUnderTrashRoot(trashRoot: Path) {
-    if (!Files.isDirectory(trashRoot, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(trashRoot)) return
-    runCatching {
-      Files.newDirectoryStream(trashRoot).use { stream ->
-        for (child in stream) {
-          if (Files.isSymbolicLink(child) || !Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)) {
-            continue
-          }
-          val isEmpty = runCatching {
-            Files.newDirectoryStream(child).use { sub -> !sub.iterator().hasNext() }
-          }.getOrDefault(false)
-          if (isEmpty) {
-            runCatching { Files.deleteIfExists(child) }
-          }
-        }
-      }
-    }
-  }
-
-  private fun resolveTrashRootOrNull(): Path? {
-    val rootResolution = storageVolumeResolver.resolvePrimarySharedStorage() as? StorageRootResolution.Available
-      ?: return null
-    val guard = DefaultPathGuard(rawStorageRoot = rootResolution.rootPath, applicationId = applicationId)
-    return trashStorage.resolveTrashRoot(guard.storageRoot)
-  }
-
   private fun OperationHistoryEntity.toDomain(): OperationHistoryRecord = OperationHistoryRecord(
     id = id,
     operationType = runCatching { OperationType.valueOf(operationType) }.getOrDefault(OperationType.MOVE_TO_TRASH),
@@ -372,7 +316,6 @@ class TrashRepository(
     raw.length == 64 && raw.all { ch -> ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F' }
 
   companion object {
-    private const val EXPIRING_SOON_MILLIS = 3L * TrashEntry.MILLIS_PER_DAY
     const val CLEANUP_SAFETY_MARGIN_BYTES = 100L * 1024L * 1024L
   }
 

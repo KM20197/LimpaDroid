@@ -14,8 +14,6 @@ import io.github.km20197.limpadroid.domain.model.MediaStoreRepairSummary
 import io.github.km20197.limpadroid.domain.model.OperationHistoryRecord
 import io.github.km20197.limpadroid.domain.model.PurgeSummary
 import io.github.km20197.limpadroid.domain.model.ScanCandidateRecord
-import io.github.km20197.limpadroid.domain.model.TrashEntry
-import io.github.km20197.limpadroid.domain.model.TrashRestoreResult
 import io.github.km20197.limpadroid.domain.model.TrashStats
 import io.github.km20197.limpadroid.domain.scan.rules.SuperfluousRuleId
 import java.io.File
