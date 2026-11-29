@@ -17,6 +17,7 @@ enum class OperationType {
   PURGE_MANUAL,
   EMPTY_TRASH,
   MEDIASTORE_REPAIR,
+  DELETE_PERMANENT,
 }
 
 data class TrashEntry(

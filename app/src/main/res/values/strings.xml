@@ -178,7 +178,7 @@
     <string name="results_selected_summary_format">%1$d selecionado(s) · %2$s</string>
     <string name="results_mediastore_no_trash_hint">Registros ausentes do MediaStore não passam pela lixeira.</string>
     <string name="results_repair_mediastore_button">Atualizar índice</string>
-    <string name="results_move_to_trash_button">Mover para a lixeira</string>
+    <string name="results_move_to_trash_button">Excluir</string>
     <string name="results_scanning_in_progress">Varredura em andamento…</string>
     <string name="results_never_scanned_title">Análise ainda não executada</string>
     <string name="results_never_scanned_desc">Toque em Analisar para localizar candidatos desta categoria no armazenamento compartilhado.</string>
@@ -193,7 +193,7 @@
     <string name="confidence_low">Baixa</string>
     <string name="results_confirm_title">Confirmar limpeza</string>
     <string name="results_confirm_mixed_body">%1$d item(ns) (%2$s) serão movidos para a lixeira interna com retenção de 30 dias. Além disso, %3$d registro(s) ausente(s) do MediaStore serão atualizados diretamente, sem passar pela lixeira.</string>
-    <string name="results_confirm_trash_body">%1$d item(ns) (%2$s) serão movidos para a lixeira interna e mantidos por 30 dias antes da exclusão definitiva.</string>
+    <string name="results_confirm_trash_body">Os itens selecionados serão excluídos definitivamente. Esta ação não pode ser desfeita.</string>
     <string name="results_confirm_mediastore_body">%1$d registro(s) do MediaStore sem arquivo correspondente em disco serão atualizados via MediaScanner, sem uso da lixeira.</string>
     <string name="results_confirm_action">Confirmar</string>
     <string name="results_feedback_cleanup_done">%1$d item(ns) movido(s) para a lixeira (%2$s).</string>
@@ -303,4 +303,5 @@
     <string name="settings_about_section">Sobre e licença</string>
     <string name="settings_license_title">Licença MIT</string>
     <string name="settings_license_desc">Copyright (c) 2026 Ricardo Coutinho Mello. Fontes embutidas sob SIL OFL 1.1.</string>
+    <string name="history_op_delete_permanent">Exclusão definitiva</string>
 </resources>

@@ -132,6 +132,7 @@ private fun HistoryRecordCard(
     OperationType.PURGE_EXPIRED -> R.string.history_op_purge_expired
     OperationType.PURGE_MANUAL -> R.string.history_op_purge_manual
     OperationType.EMPTY_TRASH -> R.string.history_op_empty_trash
+    OperationType.DELETE_PERMANENT -> R.string.history_op_delete_permanent
     OperationType.MEDIASTORE_REPAIR -> R.string.history_op_mediastore_repair
   }
   val categoryLabel = when (record.category) {

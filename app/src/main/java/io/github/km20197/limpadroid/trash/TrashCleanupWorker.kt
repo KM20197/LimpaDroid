@@ -101,7 +101,7 @@ class TrashCleanupWorker(
         it.candidate.ruleId != SuperfluousRuleId.STALE_MEDIASTORE.ruleId
       }
 
-      val trashSummary = deps.trashRepository.moveCandidatesToTrash(
+      val trashSummary = deps.trashRepository.deleteCandidatesPermanently(
         records = trashRecords,
         userExcludedPaths = excludedPaths,
       )
