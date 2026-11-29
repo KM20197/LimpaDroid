@@ -114,8 +114,17 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Fase 8: Pasta antiga da lixeira e purga diária
 
-1. Em um aparelho com a pasta `Documents/LimpaDroid/.lixeira` de uma versão anterior, abra o LimpaDroid. Na tela **Início**, confirme que o diálogo informa a quantidade de arquivos e o tamanho total.
+**Pré-requisito:** o aparelho precisa ter a pasta `Documents/LimpaDroid/.lixeira` com alguns arquivos, como deixada por uma versão anterior do app. Como essa versão não está mais disponível, crie a pasta manualmente pelo gerenciador de arquivos, com um ou dois arquivos dentro. O LimpaDroid precisa ter a permissão de acesso a todos os arquivos concedida.
+
+1. Abra o LimpaDroid. Na tela **Início**, confirme que o diálogo informa a quantidade de arquivos e o tamanho total da pasta. Anote esses valores.
 2. Toque em **Manter**, feche o aplicativo e reabra. O diálogo deve aparecer novamente.
-3. Toque em **Excluir**. Confirme que a pasta deixou de existir em `Documents/LimpaDroid/` e que a operação aparece no **Histórico** como "Exclusão definitiva".
-4. Reabra o aplicativo. O diálogo não deve mais aparecer.
-5. Após a purga diária do `PurgeWorker` (ou sua execução pelo WorkManager), confirme no **Histórico** o registro da lixeira do sistema, quando houver itens.
+3. Toque em **Excluir**. Confirme que a operação aparece no **Histórico** como "Exclusão definitiva", com a mesma quantidade de arquivos e o mesmo tamanho anotados no passo 1.
+4. Abra o gerenciador de arquivos do aparelho e navegue até `Documents/LimpaDroid/`. Confirme que a pasta `.lixeira` não existe mais. Se estiver oculta, ative a exibição de arquivos ocultos antes de verificar. A pasta `LimpaDroid` pode permanecer, porque o app ainda pode usá-la.
+5. Compare os resultados: a pasta deve ter sumido tanto no app quanto no gerenciador. Se o app mostrar a exclusão e a pasta continuar existindo no gerenciador, ou o contrário, registre a divergência com o caminho exato e a captura de tela antes de prosseguir.
+6. Reabra o aplicativo. O diálogo não deve mais aparecer.
+7. Após a purga diária do `PurgeWorker` (ou sua execução pelo WorkManager), confirme no **Histórico** o registro da lixeira do sistema, quando houver itens.
+
+## Pontos para verificar
+
+- No passo 7, a purga diária roda a cada 24 horas. Para testar sem esperar, use a execução do WorkManager pelo aparelho, se disponível. Se o histórico não mostrar nada, isso é esperado quando a lixeira do sistema estiver vazia.
+- Se o gerenciador de arquivos mostrar a pasta com conteúdo que o app não listou, anote os nomes dos arquivos, porque isso pode indicar um caminho que o `PathGuard` não cobre.
