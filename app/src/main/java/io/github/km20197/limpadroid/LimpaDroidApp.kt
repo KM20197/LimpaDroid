@@ -249,4 +249,10 @@ class DefaultAppContainer(
 
 open class LimpaDroidApp : Application() {
   open val container: AppContainer by lazy { DefaultAppContainer(applicationContext) }
+
+  override fun onCreate() {
+    super.onCreate()
+    // Agenda a purga diária já na inicialização do processo, sem depender da abertura de telas.
+    WorkManagerTrashController.enqueuePeriodicPurge(applicationContext)
+  }
 }

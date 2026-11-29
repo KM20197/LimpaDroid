@@ -40,7 +40,13 @@ class ScanStatusViewModel(
 
   init {
     viewModelScope.launch {
-      scanController.reconcileInterruptedSessions()
+      try {
+        scanController.reconcileInterruptedSessions()
+      } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        // Falha transitória não interrompe a abertura da tela.
+      }
     }
     viewModelScope.launch {
       scanController.latestSession.collect { session ->

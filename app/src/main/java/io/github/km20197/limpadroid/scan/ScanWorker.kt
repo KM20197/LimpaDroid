@@ -129,11 +129,36 @@ class ScanWorker(
       }
     }
 
-    val excludedPaths = runCatching {
+    val excludedPaths = try {
       deps.userExcludedPathsProvider()
         .mapNotNull { raw -> runCatching { Paths.get(raw) }.getOrNull() }
         .toSet()
-    }.getOrDefault(emptySet())
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (t: Throwable) {
+      // Falha fechada: sem a lista de exceções do usuário, a varredura não é executada.
+      deps.scanRepository.appendCandidatesAndErrors(
+        sessionId,
+        emptyList(),
+        listOf(
+          WalkError(
+            path = session.rootPath,
+            errorType = "UserExcludedPathsUnavailable",
+            message = t.message ?: t.javaClass.simpleName,
+          ),
+        ),
+      )
+      deps.scanRepository.finalizeWorkerRun(
+        sessionId = sessionId,
+        targetStatusIfStillRunning = ScanStatus.FAILED,
+        scannedFiles = session.scannedFiles,
+        scannedDirs = session.scannedDirs,
+        scannedBytes = session.scannedBytes,
+        checkpoint = initialCheckpoint,
+      )
+      deps.scanLogger.logEvent("SCAN_FAILED", "session=$sessionId reason=user_excluded_paths_unreadable")
+      return Result.failure()
+    }
 
     val pathGuard = DefaultPathGuard(
       rawStorageRoot = rootPath,

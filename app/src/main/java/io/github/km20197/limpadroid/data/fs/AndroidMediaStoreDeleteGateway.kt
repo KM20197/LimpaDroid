@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import io.github.km20197.limpadroid.data.log.ScanLogger
 import io.github.km20197.limpadroid.data.permission.PermissionChecker
 import io.github.km20197.limpadroid.domain.fs.MediaStoreDeleteGateway
+import io.github.km20197.limpadroid.domain.fs.isSafeAbsoluteMediaPath
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import kotlinx.coroutines.CancellationException
@@ -92,6 +93,7 @@ class AndroidMediaStoreDeleteGateway(
 
   @Suppress("DEPRECATION")
   private suspend fun resolveMatchedEntries(filePath: Path): List<MatchedMediaEntry> {
+    if (!isSafeAbsoluteMediaPath(filePath)) return emptyList()
     val candidates = buildCandidatePathStrings(filePath)
     if (candidates.isEmpty()) return emptyList()
 

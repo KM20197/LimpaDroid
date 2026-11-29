@@ -472,4 +472,27 @@ class TrashStorageTest {
     assertTrue(associatedUris.containsKey(activeNewOriginalPath.toString()))
     assertTrue(Files.exists(activeNewOriginalPath, LinkOption.NOFOLLOW_LINKS))
   }
+
+  @Test
+  fun `moveToTrash rejects entryDir outside trash root before creating directories`() = runTest {
+    val dir = Files.createDirectories(storageRoot.resolve("Download"))
+    val source = Files.writeString(dir.resolve("a.tmp"), "1234")
+    val trashRoot = storage.resolveTrashRoot(storageRoot)
+    val outsideEntryDir = storageRoot.resolve("Outside/20261117/id-1")
+
+    var rejected = false
+    try {
+      storage.moveToTrash(
+        source = source,
+        trashRoot = trashRoot,
+        entryDir = outsideEntryDir,
+        metadataBuilder = { _, _, _, _ -> error("não deve ser chamado") },
+      )
+    } catch (_: SecurityException) {
+      rejected = true
+    }
+    assertTrue(rejected)
+    assertFalse(Files.exists(storageRoot.resolve("Outside"), LinkOption.NOFOLLOW_LINKS))
+    assertTrue(Files.exists(source, LinkOption.NOFOLLOW_LINKS))
+  }
 }

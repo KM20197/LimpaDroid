@@ -246,25 +246,28 @@ class WorkManagerTrashController(
     }
   }
 
-  private fun schedulePeriodicPurge() {
-    val constraints = Constraints.Builder()
-      .setRequiresBatteryNotLow(true)
-      .build()
-
-    val request = PeriodicWorkRequestBuilder<PurgeWorker>(24L, TimeUnit.HOURS)
-      .setConstraints(constraints)
-      .build()
-
-    runCatching {
-      WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-        UNIQUE_PURGE_WORK_NAME,
-        ExistingPeriodicWorkPolicy.KEEP,
-        request,
-      )
-    }
-  }
+  private fun schedulePeriodicPurge() = enqueuePeriodicPurge(context)
 
   companion object {
+    /** Agenda a purga diária (idempotente: política KEEP). Pode ser chamada na inicialização do app. */
+    fun enqueuePeriodicPurge(context: Context) {
+      val constraints = Constraints.Builder()
+        .setRequiresBatteryNotLow(true)
+        .build()
+
+      val request = PeriodicWorkRequestBuilder<PurgeWorker>(24L, TimeUnit.HOURS)
+        .setConstraints(constraints)
+        .build()
+
+      runCatching {
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+          UNIQUE_PURGE_WORK_NAME,
+          ExistingPeriodicWorkPolicy.KEEP,
+          request,
+        )
+      }
+    }
+
     const val UNIQUE_PURGE_WORK_NAME = "limpadroid_trash_purge"
     const val UNIQUE_CLEANUP_WORK_NAME = "limpadroid_trash_cleanup"
     const val CLEANUP_JOBS_DIR_NAME = "cleanup_jobs"

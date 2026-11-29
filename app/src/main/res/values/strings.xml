@@ -97,7 +97,7 @@
     <string name="home_categories_section_title">Categorias identificadas</string>
     <string name="home_categories_section_hint">Toque em uma categoria para revisar ou ajustar seleções.</string>
     <string name="home_category_unscanned">Sem análise recente</string>
-    <string name="home_license_footer">Licença CC BY-NC 4.0 · Ricardo Coutinho Mello</string>
+    <string name="home_license_footer">Licença MIT · Ricardo Coutinho Mello</string>
     <string name="home_scan_start">Varredura</string>
     <string name="home_scan_new">Varredura</string>
     <string name="home_scan_pause">Pausar</string>
@@ -301,6 +301,6 @@
     <string name="settings_add_exclusion_hint">Caminho completo</string>
     <string name="settings_exclusion_save">Salvar</string>
     <string name="settings_about_section">Sobre e licença</string>
-    <string name="settings_license_title">Creative Commons CC BY-NC 4.0</string>
-    <string name="settings_license_desc">Atribuição-NãoComercial 4.0 Internacional · Copyright (c) 2026 Ricardo Coutinho Mello. Fontes embutidas sob SIL OFL 1.1.</string>
+    <string name="settings_license_title">Licença MIT</string>
+    <string name="settings_license_desc">Copyright (c) 2026 Ricardo Coutinho Mello. Fontes embutidas sob SIL OFL 1.1.</string>
 </resources>

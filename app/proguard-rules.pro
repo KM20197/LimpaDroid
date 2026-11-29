@@ -19,3 +19,4 @@
 -keep,includedescriptorclasses class io.github.km20197.limpadroid.ui.navigation.** { *; }
 -keep,includedescriptorclasses class io.github.km20197.limpadroid.domain.model.TrashMetadataPayload** { *; }
 
+-keep,includedescriptorclasses class io.github.km20197.limpadroid.trash.CleanupJobPayload** { *; }
