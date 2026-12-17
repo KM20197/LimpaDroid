@@ -85,7 +85,7 @@ jobs:
             "build-tools;36.0.0"
 
       - name: Set up Gradle Cache
-        uses: gradle/actions/setup-gradle@v6.4.1
+        uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Restore release keystore and derive tag metadata
         env:
