@@ -43,7 +43,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.4.1
 
       - name: Cache Robolectric android-all
-        uses: actions/cache@v4.2.3
+        uses: actions/cache@v6.1.0
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
