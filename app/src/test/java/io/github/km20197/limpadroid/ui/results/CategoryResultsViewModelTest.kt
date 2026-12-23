@@ -1,5 +1,7 @@
 package io.github.km20197.limpadroid.ui.results
 
+import android.content.Intent
+import io.github.km20197.limpadroid.data.permission.PermissionChecker
 import io.github.km20197.limpadroid.data.prefs.AppPreferencesRepository
 import io.github.km20197.limpadroid.domain.model.BatchTrashMoveSummary
 import io.github.km20197.limpadroid.domain.model.Candidate
@@ -7,7 +9,6 @@ import io.github.km20197.limpadroid.domain.model.Category
 import io.github.km20197.limpadroid.domain.model.Confidence
 import io.github.km20197.limpadroid.domain.model.MediaStoreRepairSummary
 import io.github.km20197.limpadroid.domain.model.OperationHistoryRecord
-import io.github.km20197.limpadroid.domain.model.PurgeSummary
 import io.github.km20197.limpadroid.domain.model.ScanCandidateRecord
 import io.github.km20197.limpadroid.domain.model.ScanScope
 import io.github.km20197.limpadroid.domain.model.ScanSession
@@ -32,6 +33,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -226,6 +228,59 @@ class CategoryResultsViewModelTest {
     assertEquals(0, vm.uiState.value.totalCount)
   }
 
+  @Test
+  fun `confirmCleanup uses frozen snapshot even after candidates change`() {
+    val first = record(10L, "/storage/emulated/0/Download/a.part", 2_048L, SuperfluousRuleId.PARTIAL_DL.ruleId, Confidence.HIGH, true)
+    val second = record(20L, "/storage/emulated/0/Download/b.apk", 8_192L, SuperfluousRuleId.OLD_APK.ruleId, Confidence.LOW, true)
+    val scanController = FakeScanController(initialRecords = listOf(first))
+    val trashController = FakeTrashController()
+    val vm = CategoryResultsViewModel(
+      category = Category.SUPERFLUOUS,
+      scanController = scanController,
+      trashController = trashController,
+      preferencesRepository = FakePrefs(),
+    )
+
+    vm.requestCleanup()
+    assertTrue(vm.uiState.value.isConfirmationVisible)
+    assertEquals(1, vm.uiState.value.pendingCleanupSummary?.trashCount)
+    assertEquals(2_048L, vm.uiState.value.pendingCleanupSummary?.trashBytes)
+    assertEquals(0, vm.uiState.value.pendingCleanupSummary?.mediaStoreCount)
+
+    // Mutate emitted records while dialog is visible
+    scanController.replaceRecords(listOf(second))
+    assertEquals(1, vm.uiState.value.pendingCleanupSummary?.trashCount)
+    assertEquals(2_048L, vm.uiState.value.pendingCleanupSummary?.trashBytes)
+
+    vm.confirmCleanup()
+    assertFalse(vm.uiState.value.isConfirmationVisible)
+    assertNull(vm.uiState.value.pendingCleanupSummary)
+    assertEquals(listOf(10L), trashController.lastMovedIds)
+  }
+
+  @Test
+  fun `startScan blocks scan with feedback when all files access is missing`() {
+    val scanController = FakeScanController(initialRecords = emptyList())
+    val checker = object : PermissionChecker {
+      override fun hasAllFilesAccess(): Boolean = false
+      override fun hasNotificationPermission(): Boolean = true
+      override fun createAllFilesAccessIntent(): Intent = Intent("test.ACTION")
+    }
+    val vm = CategoryResultsViewModel(
+      category = Category.SUPERFLUOUS,
+      scanController = scanController,
+      trashController = FakeTrashController(),
+      preferencesRepository = FakePrefs(),
+      permissionChecker = checker,
+    )
+
+    vm.startScan()
+
+    assertEquals(0, scanController.startScanCalls)
+    val feedback = vm.uiState.value.feedback as CategoryResultsFeedback.Message
+    assertTrue(feedback.text.contains("acesso a todos os arquivos"))
+  }
+
   private fun record(
     id: Long,
     path: String,
@@ -278,6 +333,7 @@ class CategoryResultsViewModelTest {
     initialRecords: List<ScanCandidateRecord>,
   ) : ScanController {
     private val recordsFlow = MutableStateFlow(initialRecords)
+    var startScanCalls = 0
     private val sessionFlow = MutableStateFlow<ScanSession?>(
       ScanSession(
         id = "session-1",
@@ -333,13 +389,20 @@ class CategoryResultsViewModelTest {
       }
     }
 
+    fun replaceRecords(records: List<ScanCandidateRecord>) {
+      recordsFlow.value = records
+    }
+
     override suspend fun removeCleanedCandidates(sessionId: String?, candidateIds: List<Long>) {
       val set = candidateIds.toSet()
       recordsFlow.value = recordsFlow.value.filterNot { it.id in set }
     }
 
     override suspend fun reconcileInterruptedSessions() = Unit
-    override suspend fun startNewScan(scope: ScanScope): ScanStartResult = ScanStartResult.Started("session-2")
+    override suspend fun startNewScan(scope: ScanScope): ScanStartResult {
+      startScanCalls += 1
+      return ScanStartResult.Started("session-2")
+    }
     override suspend fun resumeScan(sessionId: String): Boolean = true
     override suspend fun pauseScan(sessionId: String) = Unit
     override suspend fun cancelScan(sessionId: String) = Unit

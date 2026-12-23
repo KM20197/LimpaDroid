@@ -3,6 +3,7 @@ package io.github.km20197.limpadroid.ui.results
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.km20197.limpadroid.data.permission.PermissionChecker
 import io.github.km20197.limpadroid.data.prefs.AppPreferencesRepository
 import io.github.km20197.limpadroid.domain.model.Category
 import io.github.km20197.limpadroid.domain.model.Confidence
@@ -62,6 +63,12 @@ sealed interface CategoryResultsFeedback {
   data class Message(val text: String) : CategoryResultsFeedback
 }
 
+data class PendingCleanupSummary(
+  val trashCount: Int = 0,
+  val trashBytes: Long = 0L,
+  val mediaStoreCount: Int = 0,
+)
+
 data class CategoryResultsUiState(
   val category: Category,
   val latestSession: ScanSession? = null,
@@ -74,6 +81,7 @@ data class CategoryResultsUiState(
   val selectedTrashCount: Int = 0,
   val selectedTrashBytes: Long = 0L,
   val selectedMediaStoreCount: Int = 0,
+  val pendingCleanupSummary: PendingCleanupSummary? = null,
   val isConfirmationVisible: Boolean = false,
   val isProcessing: Boolean = false,
   val feedback: CategoryResultsFeedback? = null,
@@ -92,12 +100,14 @@ class CategoryResultsViewModel(
   private val scanController: ScanController,
   private val trashController: TrashController,
   private val preferencesRepository: AppPreferencesRepository,
+  private val permissionChecker: PermissionChecker? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(CategoryResultsUiState(category = category))
   val uiState: StateFlow<CategoryResultsUiState> = _uiState.asStateFlow()
 
   private var allRecords: List<ScanCandidateRecord> = emptyList()
+  private var pendingCleanupRecords: List<ScanCandidateRecord>? = null
   private val isSubmittingCleanup = MutableStateFlow(false)
 
   init {
@@ -229,6 +239,16 @@ class CategoryResultsViewModel(
   }
 
   fun startScan() {
+    if (permissionChecker != null && !permissionChecker.hasAllFilesAccess()) {
+      _uiState.update {
+        it.copy(
+          feedback = CategoryResultsFeedback.Message(
+            "Conceda acesso a todos os arquivos para iniciar a varredura.",
+          ),
+        )
+      }
+      return
+    }
     viewModelScope.launch {
       val scope = when (category) {
         Category.SUPERFLUOUS -> ScanScope.SUPERFLUOUS
@@ -292,25 +312,53 @@ class CategoryResultsViewModel(
   }
 
   fun requestCleanup() {
-    if (_uiState.value.selectedCount == 0 || _uiState.value.isProcessing) return
-    _uiState.update { it.copy(isConfirmationVisible = true) }
-  }
-
-  fun dismissConfirmation() {
-    _uiState.update { it.copy(isConfirmationVisible = false) }
-  }
-
-  fun confirmCleanup() {
+    if (_uiState.value.isProcessing || _uiState.value.isConfirmationVisible) return
     val selected = if (category == Category.DUPLICATE) {
       _uiState.value.duplicateGroups.flatMap { it.removableItems }.filter { it.candidate.preselected }
     } else {
       allRecords.filter { it.candidate.preselected }
     }
-    if (selected.isEmpty()) {
-      _uiState.update { it.copy(isConfirmationVisible = false) }
-      return
+    if (selected.isEmpty()) return
+    val mediaStoreCount = selected.count {
+      it.candidate.ruleId == SuperfluousRuleId.STALE_MEDIASTORE.ruleId
     }
-    _uiState.update { it.copy(isConfirmationVisible = false) }
+    val trashRecords = selected.filter {
+      it.candidate.ruleId != SuperfluousRuleId.STALE_MEDIASTORE.ruleId
+    }
+    pendingCleanupRecords = selected
+    _uiState.update {
+      it.copy(
+        isConfirmationVisible = true,
+        pendingCleanupSummary = PendingCleanupSummary(
+          trashCount = trashRecords.size,
+          trashBytes = trashRecords.sumOf { record -> record.candidate.sizeBytes },
+          mediaStoreCount = mediaStoreCount,
+        ),
+      )
+    }
+  }
+
+  fun dismissConfirmation() {
+    pendingCleanupRecords = null
+    _uiState.update {
+      it.copy(
+        isConfirmationVisible = false,
+        pendingCleanupSummary = null,
+      )
+    }
+  }
+
+  fun confirmCleanup() {
+    if (isSubmittingCleanup.value) return
+    val selected = pendingCleanupRecords
+    pendingCleanupRecords = null
+    _uiState.update {
+      it.copy(
+        isConfirmationVisible = false,
+        pendingCleanupSummary = null,
+      )
+    }
+    if (selected.isNullOrEmpty()) return
     isSubmittingCleanup.value = true
 
     viewModelScope.launch {
@@ -379,6 +427,7 @@ class CategoryResultsViewModel(
     private val scanController: ScanController,
     private val trashController: TrashController,
     private val preferencesRepository: AppPreferencesRepository,
+    private val permissionChecker: PermissionChecker? = null,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -387,6 +436,7 @@ class CategoryResultsViewModel(
         scanController = scanController,
         trashController = trashController,
         preferencesRepository = preferencesRepository,
+        permissionChecker = permissionChecker,
       ) as T
   }
 }

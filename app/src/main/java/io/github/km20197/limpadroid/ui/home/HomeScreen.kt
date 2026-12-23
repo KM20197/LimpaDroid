@@ -206,9 +206,10 @@ fun HomeScreen(
     )
   }
 
-  if (uiState.isTotalCleanupConfirmationVisible) {
+  val pendingOverview = uiState.pendingTotalCleanupOverview
+  if (uiState.isTotalCleanupConfirmationVisible && pendingOverview != null) {
     TotalCleanupConfirmationDialog(
-      overview = uiState.cleanupOverview,
+      overview = pendingOverview,
       onConfirm = viewModel::confirmTotalCleanup,
       onDismiss = viewModel::dismissTotalCleanupConfirmation,
     )

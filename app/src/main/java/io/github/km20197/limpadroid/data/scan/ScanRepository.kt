@@ -20,6 +20,7 @@ import io.github.km20197.limpadroid.domain.model.WalkCheckpoint
 import io.github.km20197.limpadroid.domain.model.WalkError
 import io.github.km20197.limpadroid.domain.scan.rules.DuplicateKeepPolicy
 import io.github.km20197.limpadroid.domain.scan.rules.SuperfluousRuleId
+import java.nio.file.Paths
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -88,25 +89,22 @@ class ScanRepository(
       }
     }
     return combine(categoryFlows) { buckets ->
+      val dedupedPreselected = deduplicatePreselectedRecords(
+        buckets.flatMap { it.preselectedRecords },
+      )
+      val preselectedMediaStore = dedupedPreselected.filter {
+        it.candidate.ruleId == SuperfluousRuleId.STALE_MEDIASTORE.ruleId
+      }
+      val preselectedTrash = dedupedPreselected.filter {
+        it.candidate.ruleId != SuperfluousRuleId.STALE_MEDIASTORE.ruleId
+      }
       OverallCleanupOverview(
         totalCandidatesCount = buckets.sumOf { it.totalCount },
         totalCandidatesBytes = buckets.sumOf { it.totalBytes },
-        preselectedCount = buckets.sumOf { it.preselectedRecords.size },
-        preselectedTrashCount = buckets.sumOf { bucket ->
-          bucket.preselectedRecords.count {
-            it.candidate.ruleId != SuperfluousRuleId.STALE_MEDIASTORE.ruleId
-          }
-        },
-        preselectedTrashBytes = buckets.sumOf { bucket ->
-          bucket.preselectedRecords
-            .filter { it.candidate.ruleId != SuperfluousRuleId.STALE_MEDIASTORE.ruleId }
-            .sumOf { it.candidate.sizeBytes }
-        },
-        preselectedMediaStoreCount = buckets.sumOf { bucket ->
-          bucket.preselectedRecords.count {
-            it.candidate.ruleId == SuperfluousRuleId.STALE_MEDIASTORE.ruleId
-          }
-        },
+        preselectedCount = dedupedPreselected.size,
+        preselectedTrashCount = preselectedTrash.size,
+        preselectedTrashBytes = preselectedTrash.sumOf { it.candidate.sizeBytes },
+        preselectedMediaStoreCount = preselectedMediaStore.size,
       )
     }
   }
@@ -117,7 +115,7 @@ class ScanRepository(
       val records = candidateDao.getForSessionByCategory(session.id, category.name).map { it.toDomain() }
       extractCategoryCleanupBucket(category, records).preselectedRecords
     }
-    return allSelected.groupBy { it.sessionId }
+    return deduplicatePreselectedRecords(allSelected).groupBy { it.sessionId }
   }
 
   fun observeRecentErrors(sessionId: String, limit: Int = 200): Flow<List<WalkError>> =
@@ -208,9 +206,14 @@ class ScanRepository(
       candidateDao.deleteByIds(chunk)
     }
 
-    if (sessionId != null) {
-      val remaining = candidateDao.countForSession(sessionId)
-      sessionDao.updateCandidatesCount(sessionId = sessionId, candidatesCount = remaining, updatedAt = now)
+    val affectedSessionIds = buildSet {
+      if (sessionId != null) add(sessionId)
+      deletedEntities.forEach { add(it.sessionId) }
+      affectedDuplicateGroups.forEach { (dupSessionId, _) -> add(dupSessionId) }
+    }
+    for (affectedId in affectedSessionIds) {
+      val remaining = candidateDao.countForSession(affectedId)
+      sessionDao.updateCandidatesCount(sessionId = affectedId, candidatesCount = remaining, updatedAt = now)
     }
   }
 
@@ -517,6 +520,63 @@ class ScanRepository(
 
   companion object {
     private const val BATCH_PARAM_CHUNK = 400
+
+    private fun normalizePathKey(rawPath: String): String {
+      val trimmed = rawPath.trim()
+      if (trimmed.isEmpty()) return ""
+      val normalized = runCatching {
+        Paths.get(trimmed).normalize().toString()
+      }.getOrDefault(trimmed)
+      val slashNormalized = normalized.replace('\\', '/').trimEnd('/')
+      return slashNormalized.ifEmpty { "/" }
+    }
+
+    private fun isDescendantPath(pathKey: String, parentKey: String): Boolean {
+      if (parentKey == "/") return pathKey.startsWith("/") && pathKey != "/"
+      return pathKey.startsWith("$parentKey/")
+    }
+
+    internal fun deduplicatePreselectedRecords(
+      records: List<ScanCandidateRecord>,
+    ): List<ScanCandidateRecord> {
+      if (records.size <= 1) return records
+
+      val mediaStoreRecords = mutableListOf<ScanCandidateRecord>()
+      val seenMediaStoreKeys = mutableSetOf<String>()
+
+      val filesystemIndexed = mutableListOf<Pair<ScanCandidateRecord, String>>()
+
+      for (record in records) {
+        val key = normalizePathKey(record.candidate.path)
+        if (record.candidate.ruleId == SuperfluousRuleId.STALE_MEDIASTORE.ruleId) {
+          if (seenMediaStoreKeys.add(key)) {
+            mediaStoreRecords.add(record)
+          }
+        } else {
+          filesystemIndexed.add(record to key)
+        }
+      }
+
+      val sortedFilesystem = filesystemIndexed.sortedWith(
+        compareBy<Pair<ScanCandidateRecord, String>> { it.second.length }
+          .thenBy { it.first.id },
+      )
+      val keptFilesystem = mutableListOf<ScanCandidateRecord>()
+      val keptFilesystemKeys = mutableListOf<String>()
+      for ((record, key) in sortedFilesystem) {
+        val isDuplicateOrDescendant = key.isNotEmpty() && keptFilesystemKeys.any { existingKey ->
+          existingKey == key || isDescendantPath(key, existingKey)
+        }
+        if (!isDuplicateOrDescendant) {
+          keptFilesystem.add(record)
+          if (key.isNotEmpty()) {
+            keptFilesystemKeys.add(key)
+          }
+        }
+      }
+
+      return keptFilesystem + mediaStoreRecords
+    }
 
     private fun scopesFor(category: Category): List<String> = when (category) {
       Category.SUPERFLUOUS -> listOf(ScanScope.SUPERFLUOUS.name, ScanScope.FULL.name)
