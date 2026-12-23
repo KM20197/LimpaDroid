@@ -9,6 +9,7 @@ import io.github.km20197.limpadroid.domain.model.CategorySummary
 import io.github.km20197.limpadroid.domain.model.Confidence
 import io.github.km20197.limpadroid.domain.model.OperationHistoryRecord
 import io.github.km20197.limpadroid.domain.model.OverallCleanupOverview
+import io.github.km20197.limpadroid.domain.model.PurgeSummary
 import io.github.km20197.limpadroid.domain.model.ScanCandidateRecord
 import io.github.km20197.limpadroid.domain.model.ScanScope
 import io.github.km20197.limpadroid.domain.model.ScanSession
@@ -424,10 +425,11 @@ class HomeViewModelTest {
       refreshSystemTrashCalls += 1
     }
 
-    override suspend fun deleteLegacyTrash() {
+    override suspend fun deleteLegacyTrash(): PurgeSummary {
       if (failDeleteLegacyTrash) {
         throw IllegalStateException("falha simulada")
       }
+      return PurgeSummary(0, 0L)
     }
 
     override suspend fun runBatchCleanup(
