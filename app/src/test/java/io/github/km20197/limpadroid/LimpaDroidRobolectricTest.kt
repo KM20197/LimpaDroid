@@ -780,7 +780,11 @@ class LimpaDroidRobolectricTest {
     assertEquals(1, snapshotBefore.values.flatten().size)
 
     composeTestRule.onNodeWithTag("home_total_cleanup_button").performClick()
-    composeTestRule.waitForIdle()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("home_total_cleanup_confirm_dialog")
+        .fetchSemanticsNodes()
+        .isNotEmpty()
+    }
     composeTestRule.onNodeWithTag("home_total_cleanup_confirm_dialog").assertExists()
     composeTestRule.onNodeWithTag("home_total_cleanup_confirm_button").performClick()
 
