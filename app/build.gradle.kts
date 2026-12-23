@@ -9,7 +9,11 @@ plugins {
 
 android {
   namespace = "io.github.km20197.limpadroid"
-  compileSdk = 37
+  compileSdk {
+    version = release(37) {
+      minorApiLevel = 1
+    }
+  }
 
   defaultConfig {
     applicationId = "io.github.km20197.limpadroid"
