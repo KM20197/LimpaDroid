@@ -11,10 +11,12 @@ import io.github.km20197.limpadroid.domain.model.Category
 import io.github.km20197.limpadroid.domain.model.CategorySummary
 import io.github.km20197.limpadroid.domain.model.LegacyTrashInfo
 import io.github.km20197.limpadroid.domain.model.OverallCleanupOverview
+import io.github.km20197.limpadroid.domain.model.ScanCandidateRecord
 import io.github.km20197.limpadroid.domain.model.ScanScope
 import io.github.km20197.limpadroid.domain.model.ScanSession
 import io.github.km20197.limpadroid.domain.model.TrashStats
 import io.github.km20197.limpadroid.domain.pkg.InstalledAppsRepository
+import io.github.km20197.limpadroid.domain.scan.rules.SuperfluousRuleId
 import io.github.km20197.limpadroid.scan.ScanController
 import io.github.km20197.limpadroid.scan.ScanStartResult
 import io.github.km20197.limpadroid.trash.TrashController
@@ -42,6 +44,7 @@ data class HomeUiState(
   val duplicateSummary: CategorySummary = CategorySummary(Category.DUPLICATE),
   val whatsappSummary: CategorySummary = CategorySummary(Category.WHATSAPP),
   val cleanupOverview: OverallCleanupOverview = OverallCleanupOverview(),
+  val pendingTotalCleanupOverview: OverallCleanupOverview? = null,
   val isCleanupRunning: Boolean = false,
   val isTotalCleanupConfirmationVisible: Boolean = false,
   val totalCleanupFeedback: CategoryResultsFeedback? = null,
@@ -65,6 +68,8 @@ class HomeViewModel(
   val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
   private val isSubmittingTotalCleanup = MutableStateFlow(false)
+  private var isLoadingTotalCleanupSnapshot = false
+  private var pendingTotalCleanupBySession: Map<String, List<ScanCandidateRecord>>? = null
 
   init {
     viewModelScope.launch {
@@ -209,27 +214,99 @@ class HomeViewModel(
 
   fun requestTotalCleanup() {
     val state = _uiState.value
-    if (!state.hasAllFilesAccess || state.isCleanupRunning || !state.cleanupOverview.hasPreselected) return
-    _uiState.update { it.copy(isTotalCleanupConfirmationVisible = true) }
+    if (
+      !state.hasAllFilesAccess ||
+      state.isCleanupRunning ||
+      isLoadingTotalCleanupSnapshot ||
+      state.isTotalCleanupConfirmationVisible ||
+      !state.cleanupOverview.hasPreselected
+    ) {
+      return
+    }
+    isLoadingTotalCleanupSnapshot = true
+    viewModelScope.launch {
+      try {
+        val snapshot = scanController.getPreselectedCleanupRecordsBySession()
+          .filterValues { it.isNotEmpty() }
+        if (snapshot.isEmpty()) {
+          pendingTotalCleanupBySession = null
+          _uiState.update {
+            it.copy(
+              isTotalCleanupConfirmationVisible = false,
+              pendingTotalCleanupOverview = null,
+            )
+          }
+          return@launch
+        }
+        val records = snapshot.values.flatten()
+        val mediaStoreCount = records.count {
+          it.candidate.ruleId == SuperfluousRuleId.STALE_MEDIASTORE.ruleId
+        }
+        val fileRecords = records.filter {
+          it.candidate.ruleId != SuperfluousRuleId.STALE_MEDIASTORE.ruleId
+        }
+        val frozenOverview = OverallCleanupOverview(
+          totalCandidatesCount = state.cleanupOverview.totalCandidatesCount,
+          totalCandidatesBytes = state.cleanupOverview.totalCandidatesBytes,
+          preselectedCount = records.size,
+          preselectedTrashCount = fileRecords.size,
+          preselectedTrashBytes = fileRecords.sumOf { it.candidate.sizeBytes },
+          preselectedMediaStoreCount = mediaStoreCount,
+        )
+        pendingTotalCleanupBySession = snapshot
+        _uiState.update {
+          it.copy(
+            isTotalCleanupConfirmationVisible = true,
+            pendingTotalCleanupOverview = frozenOverview,
+          )
+        }
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        pendingTotalCleanupBySession = null
+        _uiState.update {
+          it.copy(
+            isTotalCleanupConfirmationVisible = false,
+            pendingTotalCleanupOverview = null,
+            totalCleanupFeedback = CategoryResultsFeedback.Message(
+              "Não foi possível preparar os itens selecionados para limpeza.",
+            ),
+          )
+        }
+      } finally {
+        isLoadingTotalCleanupSnapshot = false
+      }
+    }
   }
 
   fun dismissTotalCleanupConfirmation() {
-    _uiState.update { it.copy(isTotalCleanupConfirmationVisible = false) }
+    pendingTotalCleanupBySession = null
+    _uiState.update {
+      it.copy(
+        isTotalCleanupConfirmationVisible = false,
+        pendingTotalCleanupOverview = null,
+      )
+    }
   }
 
   fun confirmTotalCleanup() {
     val current = _uiState.value
     if (!current.hasAllFilesAccess || isSubmittingTotalCleanup.value) return
-    _uiState.update { it.copy(isTotalCleanupConfirmationVisible = false) }
+    val groupedBySession = pendingTotalCleanupBySession
+    pendingTotalCleanupBySession = null
+    _uiState.update {
+      it.copy(
+        isTotalCleanupConfirmationVisible = false,
+        pendingTotalCleanupOverview = null,
+      )
+    }
+    if (groupedBySession.isNullOrEmpty()) {
+      return
+    }
     isSubmittingTotalCleanup.value = true
 
     viewModelScope.launch {
       try {
-        val groupedBySession = scanController.getPreselectedCleanupRecordsBySession()
-        if (groupedBySession.isEmpty()) {
-          return@launch
-        }
-
         val excludedPaths = try {
           preferencesRepository?.userExcludedPaths?.first().orEmpty()
             .mapNotNull { raw -> runCatching { Paths.get(raw) }.getOrNull() }
@@ -317,6 +394,13 @@ class HomeViewModel(
         throw ce
       } catch (_: Throwable) {
         // Sem marcação de conclusão: a confirmação será solicitada novamente na próxima abertura.
+        _uiState.update {
+          it.copy(
+            totalCleanupFeedback = CategoryResultsFeedback.Message(
+              "Não foi possível remover a lixeira antiga. Ela será solicitada novamente na próxima abertura.",
+            ),
+          )
+        }
       }
     }
   }

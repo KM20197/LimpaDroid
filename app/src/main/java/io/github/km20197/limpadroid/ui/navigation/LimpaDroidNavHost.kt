@@ -147,6 +147,7 @@ fun LimpaDroidNavHost(
           scanController = container.scanController,
           trashController = container.trashController,
           preferencesRepository = container.preferencesRepository,
+          permissionChecker = container.permissionChecker,
         ),
       )
       CategoryResultsScreen(

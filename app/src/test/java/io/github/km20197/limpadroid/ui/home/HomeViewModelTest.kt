@@ -9,7 +9,6 @@ import io.github.km20197.limpadroid.domain.model.CategorySummary
 import io.github.km20197.limpadroid.domain.model.Confidence
 import io.github.km20197.limpadroid.domain.model.OperationHistoryRecord
 import io.github.km20197.limpadroid.domain.model.OverallCleanupOverview
-import io.github.km20197.limpadroid.domain.model.PurgeSummary
 import io.github.km20197.limpadroid.domain.model.ScanCandidateRecord
 import io.github.km20197.limpadroid.domain.model.ScanScope
 import io.github.km20197.limpadroid.domain.model.ScanSession
@@ -24,6 +23,7 @@ import io.github.km20197.limpadroid.trash.CleanupBatchResult
 import io.github.km20197.limpadroid.trash.TrashController
 import io.github.km20197.limpadroid.ui.results.CategoryResultsFeedback
 import java.nio.file.Path
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -277,6 +277,130 @@ class HomeViewModelTest {
     assertEquals(ScanScope.WHATSAPP, vm.uiState.value.latestScanSession?.scope)
   }
 
+  @Test
+  fun `confirmTotalCleanup uses frozen snapshot even after candidates and overview change`() {
+    val initialRecord = ScanCandidateRecord(
+      id = 10L,
+      sessionId = "s-full",
+      candidate = Candidate(
+        path = "/storage/emulated/0/DCIM/.thumbnails/a.jpg",
+        sizeBytes = 2_048L,
+        lastModified = 1_000L,
+        category = Category.SUPERFLUOUS,
+        ruleId = "THUMBS",
+        confidence = Confidence.HIGH,
+        preselected = true,
+      ),
+    )
+    val laterRecord = ScanCandidateRecord(
+      id = 99L,
+      sessionId = "s-full",
+      candidate = Candidate(
+        path = "/storage/emulated/0/Download/new.apk",
+        sizeBytes = 9_999L,
+        lastModified = 2_000L,
+        category = Category.SUPERFLUOUS,
+        ruleId = "OLD_APK",
+        confidence = Confidence.LOW,
+        preselected = true,
+      ),
+    )
+    val controller = FakeScanController().apply {
+      overviewFlow.value = OverallCleanupOverview(
+        totalCandidatesCount = 3,
+        totalCandidatesBytes = 5_000L,
+        preselectedCount = 1,
+        preselectedTrashCount = 1,
+        preselectedTrashBytes = 2_048L,
+      )
+      preselectedBySession = mapOf("s-full" to listOf(initialRecord))
+    }
+    val trashController = FakeTrashController()
+    val checker = FakePermissionChecker(hasStorage = { true }, hasNotif = { true })
+    val vm = HomeViewModel(checker, controller, trashController)
+
+    vm.requestTotalCleanup()
+    assertTrue(vm.uiState.value.isTotalCleanupConfirmationVisible)
+    assertEquals(1, vm.uiState.value.pendingTotalCleanupOverview?.preselectedTrashCount)
+    assertEquals(2_048L, vm.uiState.value.pendingTotalCleanupOverview?.preselectedTrashBytes)
+
+    // Mutate repository & live overview while dialog is open
+    controller.preselectedBySession = mapOf("s-full" to listOf(laterRecord))
+    controller.overviewFlow.value = OverallCleanupOverview(
+      totalCandidatesCount = 10,
+      totalCandidatesBytes = 50_000L,
+      preselectedCount = 5,
+      preselectedTrashCount = 5,
+      preselectedTrashBytes = 40_000L,
+    )
+
+    // Frozen dialog summary must remain unchanged
+    assertEquals(1, vm.uiState.value.pendingTotalCleanupOverview?.preselectedTrashCount)
+    assertEquals(2_048L, vm.uiState.value.pendingTotalCleanupOverview?.preselectedTrashBytes)
+    assertEquals(2, vm.uiState.value.pendingTotalCleanupOverview?.manualReviewCount)
+
+    vm.confirmTotalCleanup()
+    assertFalse(vm.uiState.value.isTotalCleanupConfirmationVisible)
+    assertNull(vm.uiState.value.pendingTotalCleanupOverview)
+    assertEquals(1, controller.preselectedQueryCount)
+    assertEquals(listOf(initialRecord), trashController.batchCalls.single().second)
+  }
+
+  @Test
+  fun `repeated requestTotalCleanup taps do not start concurrent snapshot loads`() {
+    val deferred = CompletableDeferred<Map<String, List<ScanCandidateRecord>>>()
+    val record = ScanCandidateRecord(
+      id = 10L,
+      sessionId = "s-full",
+      candidate = Candidate(
+        path = "/storage/emulated/0/DCIM/.thumbnails/a.jpg",
+        sizeBytes = 1_024L,
+        lastModified = 1_000L,
+        category = Category.SUPERFLUOUS,
+        ruleId = "THUMBS",
+        confidence = Confidence.HIGH,
+        preselected = true,
+      ),
+    )
+    val controller = FakeScanController().apply {
+      overviewFlow.value = OverallCleanupOverview(
+        totalCandidatesCount = 1,
+        totalCandidatesBytes = 1_024L,
+        preselectedCount = 1,
+        preselectedTrashCount = 1,
+        preselectedTrashBytes = 1_024L,
+      )
+      pendingPreselectedDeferred = deferred
+    }
+    val checker = FakePermissionChecker(hasStorage = { true }, hasNotif = { true })
+    val vm = HomeViewModel(checker, controller, FakeTrashController())
+
+    vm.requestTotalCleanup()
+    vm.requestTotalCleanup()
+    vm.requestTotalCleanup()
+
+    assertEquals(1, controller.preselectedQueryCount)
+    assertFalse(vm.uiState.value.isTotalCleanupConfirmationVisible)
+
+    deferred.complete(mapOf("s-full" to listOf(record)))
+    assertTrue(vm.uiState.value.isTotalCleanupConfirmationVisible)
+    assertEquals(1, vm.uiState.value.pendingTotalCleanupOverview?.preselectedCount)
+  }
+
+  @Test
+  fun `confirmLegacyTrashCleanup emits feedback message when deletion fails`() {
+    val trashController = FakeTrashController().apply {
+      failDeleteLegacyTrash = true
+    }
+    val checker = FakePermissionChecker(hasStorage = { true }, hasNotif = { true })
+    val vm = HomeViewModel(checker, FakeScanController(), trashController)
+
+    vm.confirmLegacyTrashCleanup()
+
+    val feedback = vm.uiState.value.totalCleanupFeedback as CategoryResultsFeedback.Message
+    assertTrue(feedback.text.contains("lixeira antiga"))
+  }
+
   private class FakePermissionChecker(
     private val hasStorage: () -> Boolean,
     private val hasNotif: () -> Boolean,
@@ -292,11 +416,18 @@ class HomeViewModelTest {
     var lastExcludedPaths: Set<Path> = emptySet()
 
     var refreshSystemTrashCalls = 0
+    var failDeleteLegacyTrash = false
 
     override val trashStats: Flow<TrashStats> = statsFlow
     override val recentHistory: Flow<List<OperationHistoryRecord>> = flowOf(emptyList())
     override suspend fun refreshSystemTrashStats() {
       refreshSystemTrashCalls += 1
+    }
+
+    override suspend fun deleteLegacyTrash() {
+      if (failDeleteLegacyTrash) {
+        throw IllegalStateException("falha simulada")
+      }
     }
 
     override suspend fun runBatchCleanup(
@@ -325,6 +456,8 @@ class HomeViewModelTest {
     val whatsappSummaryFlow = MutableStateFlow(CategorySummary(Category.WHATSAPP))
     val overviewFlow = MutableStateFlow(OverallCleanupOverview())
     var preselectedBySession: Map<String, List<ScanCandidateRecord>> = emptyMap()
+    var pendingPreselectedDeferred: CompletableDeferred<Map<String, List<ScanCandidateRecord>>>? = null
+    var preselectedQueryCount = 0
     val removedCandidateIds = mutableListOf<Long>()
     var nextStartResult: ScanStartResult? = null
 
@@ -343,8 +476,11 @@ class HomeViewModelTest {
 
     override fun observeOverallCleanupOverview(): Flow<OverallCleanupOverview> = overviewFlow
 
-    override suspend fun getPreselectedCleanupRecordsBySession(): Map<String, List<ScanCandidateRecord>> =
-      preselectedBySession
+    override suspend fun getPreselectedCleanupRecordsBySession(): Map<String, List<ScanCandidateRecord>> {
+      preselectedQueryCount += 1
+      pendingPreselectedDeferred?.let { return it.await() }
+      return preselectedBySession
+    }
 
     override suspend fun removeCleanedCandidates(sessionId: String?, candidateIds: List<Long>) {
       removedCandidateIds.addAll(candidateIds)

@@ -143,12 +143,13 @@ fun CategoryResultsScreen(
     }
   }
 
-  if (uiState.isConfirmationVisible) {
+  val pendingSummary = uiState.pendingCleanupSummary
+  if (uiState.isConfirmationVisible && pendingSummary != null) {
     CleanupConfirmationDialog(
       category = uiState.category,
-      selectedTrashCount = uiState.selectedTrashCount,
-      selectedTrashBytes = uiState.selectedTrashBytes,
-      selectedMediaStoreCount = uiState.selectedMediaStoreCount,
+      selectedTrashCount = pendingSummary.trashCount,
+      selectedTrashBytes = pendingSummary.trashBytes,
+      selectedMediaStoreCount = pendingSummary.mediaStoreCount,
       onConfirm = viewModel::confirmCleanup,
       onDismiss = viewModel::dismissConfirmation,
     )
